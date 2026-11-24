@@ -1,0 +1,221 @@
+@startuml PayLink_Pay_Bill_Sequence
+autonumber "<b>[00]</b>"
+skinparam shadowing false
+skinparam roundcorner 4
+skinparam BoxPadding 10
+skinparam ParticipantPadding 10
+
+skinparam sequence {
+  ArrowColor #334155
+  ActorBorderColor #334155
+  LifeLineBorderColor #64748B
+  LifeLineBackgroundColor #F1F5F9
+  ParticipantBorderColor #334155
+  ParticipantBackgroundColor #FFFFFF
+}
+
+actor "Sara (Customer)" as Customer
+boundary "PayLink App / API" as API
+control "PaymentService" as PaySvc
+control "BillerCatalog" as Catalog
+participant "BillerAdapterFactory" as Factory
+participant "BillerAdapter" as Adapter
+entity "ElectroCo (Biller)" as Biller
+participant "FeeService (Strategy)" as FeeSvc
+participant "FraudCheckChain (CoR)" as FraudChain
+participant "WalletService" as WalletSvc
+database "Ledger (Append-Only)" as Ledger
+control "AuditService" as Audit
+queue "NotificationService (Observer)" as Notify
+control "Scheduler" as Sched
+
+== Phase 1: Bill Inquiry & Fee Estimation (Student Brief Section 2.2, Steps 1-3) ==
+
+Customer -> API: 1. Request Bill Inquiry (meterNumber="M-1001", biller="ElectroCo")
+activate API
+API -> PaySvc: runInquiry("ElectroCo", "M-1001")
+activate PaySvc
+
+PaySvc -> Factory: getAdapter("ELECTROCO")
+activate Factory
+Factory --> PaySvc: ElectroCoAdapter
+deactivate Factory
+
+PaySvc -> Adapter: inquireBill("M-1001")
+activate Adapter
+Adapter -> Biller: GET /bills/M-1001 (REST/JSON)
+activate Biller
+Biller --> Adapter: 200 OK {amount: 350.00 EGP} (< 1s)
+deactivate Biller
+Adapter --> PaySvc: InquiryResult(billAmount = 350.00 EGP)
+deactivate Adapter
+
+PaySvc -> FeeSvc: calculateFee("ELECTROCO", billAmount=350.00)
+activate FeeSvc
+note right of FeeSvc: Strategy Pattern (FR-16):\nFixed 2.50 EGP for Electricity
+FeeSvc --> PaySvc: serviceFee = 2.50 EGP
+deactivate FeeSvc
+
+PaySvc -> PaySvc: createInquiry(id="INQ-789", total=352.50 EGP, validFor=10min)
+PaySvc --> API: BillDetails(bill=350.00, fee=2.50, total=352.50, inquiryId="INQ-789")
+API --> Customer: Display Bill: 350.00 EGP + 2.50 Fee = 352.50 EGP Total
+deactivate PaySvc
+deactivate API
+
+== Phase 2: Payment Submission & Idempotency Check (FR-10, Hard Case #1) ==
+
+Customer -> API: 2. Confirm & Pay (inquiryId="INQ-789", total=352.50, Idempotency-Key="K-123")
+activate API
+API -> PaySvc: submitPayment(customerId="C-200", total=352.50, key="K-123")
+activate PaySvc
+
+PaySvc -> PaySvc: checkIdempotency("C-200", "K-123")
+alt Idempotent Duplicate Request (Hard Case #1, US-16)
+  PaySvc --> API: return cached payment response (No re-execution)
+  API --> Customer: 200 OK (Original Result Replayed)
+else Idempotency Conflict (Different Payload)
+  PaySvc --> API: 409 Conflict (IDEMPOTENCY_KEY_CONFLICT)
+  API --> Customer: 409 Conflict
+end
+
+== Phase 3: Fraud, Velocity & Limits via Chain of Responsibility (Section 2.2 Step 4) ==
+
+PaySvc -> FraudChain: executeFraudChecks(customerId="C-200", amount=350.00)
+activate FraudChain
+note over FraudChain
+  <b>Chain of Responsibility:</b>
+  1. AccountBlockedHandler (Check if account is active)
+  2. VelocityCheckHandler (Max 5 payments/60s; 6th blocks for 10 min)
+  3. SingleLimitHandler (5.00 to 10,000.00 EGP)
+  4. DailyLimitHandler (Basic: 5,000 / Verified: 30,000 Cairo calendar day)
+end note
+
+alt Rule Check Fails (FR-18, FR-19, US-32, US-33)
+  FraudChain --> PaySvc: checkFailed(reasonCode)
+  PaySvc -> PaySvc: transitionState(INITIATED -> REJECTED)
+  PaySvc -> Audit: logAction("PAYMENT_REJECTED", reasonCode)
+  PaySvc --> API: Error: Payment Rejected (No funds held, biller not called)
+  API --> Customer: 400/422 Rejected: [Reason]
+else All Chain Checks Pass
+  FraudChain --> PaySvc: checkPassed()
+  deactivate FraudChain
+end
+
+== Phase 4: Balance Check & Hold Funds in Ledger (Section 2.2 Step 5, FR-12) ==
+
+PaySvc -> WalletSvc: verifyAndHold(walletId, total=352.50 EGP)
+activate WalletSvc
+WalletSvc -> WalletSvc: getAvailableBalance()
+
+alt Insufficient Available Balance (US-15, Hard Case #4)
+  WalletSvc --> PaySvc: insufficientFunds()
+  PaySvc -> PaySvc: transitionState(INITIATED -> REJECTED)
+  PaySvc --> API: Error: Insufficient balance
+  API --> Customer: 400 Bad Request (Balance covers only one payment)
+else Sufficient Balance Available (>= 352.50 EGP)
+  WalletSvc -> Ledger: appendEntry(-352.50, AVAILABLE, "payment_hold")
+  activate Ledger
+  WalletSvc -> Ledger: appendEntry(+352.50, HELD, "payment_hold")
+  Ledger --> WalletSvc: ok
+  deactivate Ledger
+  WalletSvc --> PaySvc: fundsHeldConfirmation()
+  deactivate WalletSvc
+
+  PaySvc -> PaySvc: transitionState(INITIATED -> FUNDS_HELD)
+  PaySvc -> Audit: logAction("FUNDS_HELD", 352.50, ref="PAY-2026-0001")
+end
+
+== Phase 5: Dispatch to Biller with 10.0s Timeout Boundary (Section 2.2 Step 6) ==
+
+PaySvc -> PaySvc: transitionState(FUNDS_HELD -> SENT_TO_BILLER)
+PaySvc -> Factory: getAdapter("ELECTROCO")
+activate Factory
+Factory --> PaySvc: ElectroCoAdapter
+deactivate Factory
+
+PaySvc -> Adapter: executePayment(ref="PAY-2026-0001", amount=350.00, meter="M-1001")
+activate Adapter
+Adapter -> Biller: POST /payments (REST/JSON, timeout=10.0s)
+activate Biller
+
+alt Scenario A: Biller Confirms Success <= 10.0s (Section 2.2 Steps 7-8, US-13)
+  Biller --> Adapter: 200 OK {"status": "PAID", "billerRef": "EL-9988"} (< 1s)
+  Adapter --> PaySvc: paymentConfirmed("EL-9988")
+  
+  PaySvc -> PaySvc: transitionState(SENT_TO_BILLER -> COMPLETED)
+  PaySvc -> WalletSvc: captureHeldFunds(walletId, 352.50)
+  activate WalletSvc
+  WalletSvc -> Ledger: appendEntry(-352.50, HELD, "payment_capture")
+  deactivate WalletSvc
+  
+  opt Agent-Assisted Payment (FR-17, US-31)
+    PaySvc -> WalletSvc: creditAgentCommission(agentWallet, 1.00 EGP)
+    activate WalletSvc
+    WalletSvc -> Ledger: appendEntry(+1.00, AVAILABLE, "agent_commission")
+    deactivate WalletSvc
+  end
+
+  PaySvc -> Audit: logAction("PAYMENT_COMPLETED", "PAY-2026-0001")
+  PaySvc -> Notify: onPaymentCompleted(payment)
+  activate Notify
+  note over Notify: Observer Pattern (FR-22, Hard Case #5):\nAsync SMS & Push dispatch with 3-attempt retries
+  Notify -> Customer: SMS & Push Receipt ("Paid 350.00 EGP + 2.50 Fee to ElectroCo")
+  deactivate Notify
+
+  PaySvc --> API: PaymentResult(status=COMPLETED, ref="PAY-2026-0001")
+  API --> Customer: 200 OK: Payment Successful! Receipt sent.
+
+else Scenario B: Biller Refuses within <= 10.0s (FR-12, Hard Case #3, US-20)
+  Biller --> Adapter: Error Response (e.g. 400 ERR_OVERPAYMENT)
+  Adapter --> PaySvc: paymentFailed("ERR_OVERPAYMENT")
+  
+  PaySvc -> PaySvc: transitionState(SENT_TO_BILLER -> FAILED)
+  PaySvc -> PaySvc: transitionState(FAILED -> REFUNDED)
+  note over PaySvc: Automatic refund triggered for held funds (FR-12)
+  
+  PaySvc -> WalletSvc: releaseHeldFunds(walletId, 352.50)
+  activate WalletSvc
+  WalletSvc -> Ledger: appendEntry(-352.50, HELD, "payment_release")
+  WalletSvc -> Ledger: appendEntry(+352.50, AVAILABLE, "payment_release")
+  deactivate WalletSvc
+  
+  PaySvc -> Audit: logAction("PAYMENT_REFUNDED", "ERR_OVERPAYMENT")
+  PaySvc -> Notify: onPaymentFailed(payment)
+  activate Notify
+  Notify -> Customer: SMS & Push: Payment Failed. 352.50 EGP returned to wallet.
+  deactivate Notify
+
+  PaySvc --> API: PaymentResult(status=FAILED, refunded=true)
+  API --> Customer: Payment Failed: ERR_OVERPAYMENT. Funds Released.
+
+else Scenario C: Timeout > 10.0s Exceeded (Hard Case #2, US-21, US-22)
+  note over Adapter, Biller: ElectroCo takes 12 seconds to respond (Exceeds 10s timeout)
+  Adapter --> PaySvc: ClientTimeoutException (> 10.0s elapsed)
+  deactivate Adapter
+  deactivate Biller
+  
+  PaySvc -> PaySvc: transitionState(SENT_TO_BILLER -> UNKNOWN)
+  note over PaySvc: Money stays HELD. Never auto-refund while Unknown!
+  
+  PaySvc -> Audit: logAction("PAYMENT_UNKNOWN", "TIMEOUT_10S")
+  PaySvc -> Sched: scheduleRequeries("PAY-2026-0001", retries=[1m, 5m, 15m])
+  
+  PaySvc --> API: PaymentResult(status=UNKNOWN, message="Payment is being processed")
+  API --> Customer: 202 Accepted: Payment is being processed. Funds held.
+
+else Scenario D: TopUpNet Asynchronous "Accepted" (FR-14, US-24)
+  Biller --> Adapter: 200 OK {"status": "accepted"}
+  activate Adapter
+  activate Biller
+  Adapter --> PaySvc: asyncAccepted("TOPUPNET")
+  deactivate Adapter
+  deactivate Biller
+  note over PaySvc: Stays in SENT_TO_BILLER with funds held until callback arrives
+  PaySvc --> API: 202 Accepted: Top-Up in progress
+  API --> Customer: Top-Up Accepted (awaiting confirmation)
+end
+
+deactivate PaySvc
+deactivate API
+
+@enduml

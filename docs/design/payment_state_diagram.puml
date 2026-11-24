@@ -1,0 +1,95 @@
+@startuml PayLink_Payment_State_Diagram
+skinparam state {
+  BackgroundColor #FFFFFF
+  BorderColor #334155
+  ArrowColor #334155
+  StartColor #334155
+  EndColor #334155
+}
+skinparam shadowing false
+skinparam roundcorner 4
+
+[*] --> Initiated : Payment submitted with Idempotency Key\n[Student Brief Section 2.2, FR-10]
+
+state Initiated {
+  Initiated : Transient state awaiting validation
+  Initiated : and balance verification
+}
+
+state FundsHeld {
+  FundsHeld : Total amount held in customer wallet
+  FundsHeld : Ledger: -total AVAILABLE, +total HELD
+}
+
+state SentToBiller {
+  SentToBiller : Request dispatched to biller adapter
+  SentToBiller : 10.0s timeout timer active
+}
+
+state Unknown {
+  Unknown : Biller answer unconfirmed (>10s)
+  Unknown : Funds stay HELD
+  Unknown : Re-queries scheduled (1, 5, 15 min)
+}
+
+state Failed {
+  Failed : Biller definitively refused payment
+  Failed : or reconciliation proved non-receipt
+}
+
+state Completed <<Final>> {
+  Completed : Payment confirmed by biller
+  Completed : Held funds captured (-total HELD)
+  Completed : Agent commission credited (if applicable)
+}
+
+state Rejected <<Final>> {
+  Rejected : Validation failed or insufficient funds
+  Rejected : No funds ever held or debited
+}
+
+state Refunded <<Final>> {
+  Refunded : Held funds released back to customer
+  Refunded : Ledger: -total HELD, +total AVAILABLE
+}
+
+' State Transitions verbatim from Student Brief Section 2.5
+Initiated --> FundsHeld : Fraud checks pass and wallet has enough funds\n/ Append hold to ledger (FR-12)
+
+Initiated --> Rejected : Fraud check fails or funds are insufficient\n/ Record rejection reason (no funds held)
+
+FundsHeld --> SentToBiller : Request sent to biller\n/ Start 10.0s timer
+
+SentToBiller --> Completed : Biller confirms (<= 10s or async callback)\n/ Capture held funds in ledger
+
+SentToBiller --> Failed : Biller refuses (<= 10s or async callback)\n/ Log failure reason
+
+SentToBiller --> Unknown : No answer within the timeout (> 10s)\n/ Keep funds held, enqueue re-queries (1, 5, 15 min)
+
+Unknown --> Completed : Biller later confirms (callback, retry or settlement file)\n/ Capture held funds
+
+Unknown --> Failed : Biller later refuses, or reconciliation finds no payment\n/ Log failure reason
+
+Failed --> Refunded : Hold released to the wallet\n/ Release held funds to available
+
+' Final State Outlets
+Completed --> [*] : Final State (Section 2.5)\n[Disputes handled via separate RefundRequest]
+Rejected --> [*] : Final State (Section 2.5)
+Refunded --> [*] : Final State (Section 2.5)
+
+note right of Unknown
+  <b>Crucial Rule (Student Brief Section 2.5):</b>
+  A payment in Unknown is NEVER refunded automatically:
+  money is only returned once the system is sure the biller did not receive it.
+  Direct transition Unknown -> Refunded is strictly FORBIDDEN.
+end note
+
+note right of Completed
+  <b>Final State Immutability (Section 2.5, Q31):</b>
+  Completed, Rejected and Refunded are final.
+  A Completed payment never leaves Completed.
+  Customer refund requests (FR-27) do NOT mutate this state;
+  they create a separate RefundRequest entity and compensating ledger credit.
+end note
+
+@enduml

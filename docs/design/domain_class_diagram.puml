@@ -1,0 +1,435 @@
+@startuml PayLink_Domain_Class_Diagram
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam handwritten false
+skinparam monochrome false
+skinparam roundcorner 4
+
+skinparam class {
+  BackgroundColor #FFFFFF
+  ArrowColor #334155
+  BorderColor #334155
+}
+
+package "Accounts & Wallet" {
+  enum VerificationLevel {
+    BASIC
+    VERIFIED
+  }
+
+  enum CustomerStatus {
+    ACTIVE
+    BLOCKED
+  }
+
+  enum OwnerType {
+    CUSTOMER
+    AGENT
+  }
+
+  enum BalanceBucket {
+    AVAILABLE
+    HELD
+  }
+
+  enum LedgerEntryType {
+    TOPUP_CARD
+    TOPUP_AGENT_CASH
+    PAYMENT_HOLD
+    PAYMENT_CAPTURE
+    PAYMENT_RELEASE
+    AGENT_COMMISSION
+    REFUND_CREDIT
+    ADJUSTMENT_REVERSAL
+  }
+
+  class Customer {
+    - id: String
+    - fullName: String
+    - mobileNumber: String
+    - email: String
+    - nationalId: String
+    - verificationLevel: VerificationLevel
+    - status: CustomerStatus
+    - dailyPaymentLimit: Decimal
+    - blockedUntil: DateTime
+    - blockReason: String
+    - createdAt: DateTime
+    + upgradeToVerified(): void
+    + blockAccount(reason: String): void
+    + unblockAccount(reason: String): void
+    + isBlocked(): Boolean
+  }
+
+  class Agent {
+    - agentId: String
+    - userId: String
+    - terminalId: String
+    - commissionRate: Decimal = 0.40
+    - shopName: String
+    + recordCashTopUp(customerWallet: Wallet, amount: Decimal): LedgerEntry
+    + payOnBehalfOfCustomer(customer: Customer, paymentReq: Payment): Payment
+  }
+
+  class Wallet {
+    - id: String
+    - ownerId: String
+    - ownerType: OwnerType
+    - currency: String = "EGP"
+    - status: String
+    - createdAt: DateTime
+    + getAvailableBalance(): Decimal
+    + getHeldBalance(): Decimal
+    + getTotalBalance(): Decimal
+  }
+
+  class LedgerEntry <<Immutable>> {
+    - id: String
+    - walletId: String
+    - amount: Decimal
+    - balanceBucket: BalanceBucket
+    - entryType: LedgerEntryType
+    - relatedReference: String
+    - timestamp: DateTime
+    - description: String
+  }
+}
+
+package "Biller Catalog" {
+  class Biller {
+    - id: String
+    - code: String
+    - name: String
+    - adapterType: String
+    - isActive: Boolean
+    - createdAt: DateTime
+    + disable(): void
+    + enable(): void
+  }
+
+  class BillerService {
+    - id: String
+    - billerId: String
+    - serviceCode: String
+    - serviceName: String
+    - requiredInputField: String
+    - minAmount: Decimal
+    - maxAmount: Decimal
+    - supportsLiveInquiry: Boolean
+    - isActive: Boolean
+    + validateAmount(amount: Decimal): Boolean
+  }
+}
+
+package "Fees & Commissions (Strategy Pattern)" {
+  interface FeeCalculationStrategy <<Strategy>> {
+    + calculateFee(billAmount: Decimal): Decimal
+  }
+
+  class FixedFeeStrategy implements FeeCalculationStrategy {
+    - fixedFee: Decimal = 2.50
+    + calculateFee(billAmount: Decimal): Decimal
+  }
+
+  class PercentageFeeStrategy implements FeeCalculationStrategy {
+    - percentageRate: Decimal = 0.015
+    - minFee: Decimal = 1.00
+    + calculateFee(billAmount: Decimal): Decimal
+  }
+
+  class TieredFeeStrategy implements FeeCalculationStrategy {
+    - threshold: Decimal = 200.00
+    - lowTierFee: Decimal = 2.00
+    - highTierFee: Decimal = 4.00
+    + calculateFee(billAmount: Decimal): Decimal
+  }
+
+  class PromotionFeeStrategy implements FeeCalculationStrategy {
+    - promoFee: Decimal = 0.00
+    - startDate: DateTime
+    - endDate: DateTime
+    - timezone: String = "Africa/Cairo"
+    + isApplicable(currentDate: DateTime): Boolean
+    + calculateFee(billAmount: Decimal): Decimal
+  }
+
+  class FeeService {
+    - currentStrategy: FeeCalculationStrategy
+    + setStrategy(strategy: FeeCalculationStrategy): void
+    + computeFee(billAmount: Decimal, service: BillerService): Decimal
+    + calculateAgentCommission(serviceFee: Decimal): Decimal
+  }
+}
+
+package "Payment Processing & Fraud Checks" {
+  enum PaymentState {
+    INITIATED
+    FUNDS_HELD
+    SENT_TO_BILLER
+    COMPLETED
+    FAILED
+    UNKNOWN
+    REJECTED
+    REFUNDED
+  }
+
+  abstract class FraudCheckHandler <<Chain of Responsibility>> {
+    - nextHandler: FraudCheckHandler
+    + setNext(handler: FraudCheckHandler): FraudCheckHandler
+    + handle(payment: Payment, customer: Customer): Boolean
+    # {abstract} doCheck(payment: Payment, customer: Customer): Boolean
+  }
+
+  class AccountBlockedHandler extends FraudCheckHandler {
+    # doCheck(payment: Payment, customer: Customer): Boolean
+  }
+
+  class VelocityCheckHandler extends FraudCheckHandler {
+    - maxPayments: Integer = 5
+    - windowSeconds: Integer = 60
+    - blockDurationMinutes: Integer = 10
+    # doCheck(payment: Payment, customer: Customer): Boolean
+  }
+
+  class SingleLimitHandler extends FraudCheckHandler {
+    - minLimit: Decimal = 5.00
+    - maxLimit: Decimal = 10000.00
+    # doCheck(payment: Payment, customer: Customer): Boolean
+  }
+
+  class DailyLimitHandler extends FraudCheckHandler {
+    - basicLimit: Decimal = 5000.00
+    - verifiedLimit: Decimal = 30000.00
+    # doCheck(payment: Payment, customer: Customer): Boolean
+  }
+
+  class BillInquiry {
+    - id: String
+    - inquiryId: String
+    - customerId: String
+    - serviceId: String
+    - targetInput: String
+    - billAmount: Decimal
+    - serviceFee: Decimal
+    - totalAmount: Decimal
+    - expiresAt: DateTime
+    - createdAt: DateTime
+    + isExpired(): Boolean
+  }
+
+  class Payment <<State Context>> {
+    - id: String
+    - paymentReference: String
+    - customerId: String
+    - agentId: String
+    - serviceId: String
+    - billAmount: Decimal
+    - serviceFee: Decimal
+    - totalAmount: Decimal
+    - targetInput: String
+    - idempotencyKey: String
+    - state: PaymentState
+    - rejectionReason: String
+    - failureReason: String
+    - billerReference: String
+    - retryCount: Integer = 0
+    - inquiryId: String
+    - createdAt: DateTime
+    - updatedAt: DateTime
+    + transitionTo(newState: PaymentState, reason: String): void
+  }
+
+  class PaymentTransitionHistory <<Immutable>> {
+    - id: String
+    - paymentId: String
+    - fromState: PaymentState
+    - toState: PaymentState
+    - reasonEvent: String
+    - transitionTime: DateTime
+  }
+}
+
+package "Biller Integration (Adapter & Factory Patterns)" {
+  class BillerAdapterFactory <<Factory>> {
+    + getAdapter(billerCode: String): BillerAdapter
+  }
+
+  interface BillerAdapter <<Adapter>> {
+    + inquireBill(targetInput: String): BillInquiry
+    + payBill(payment: Payment): String
+    + queryStatus(paymentReference: String): String
+  }
+
+  class ElectroCoAdapter implements BillerAdapter {
+    - endpointUrl: String
+    + inquireBill(targetInput: String): BillInquiry
+    + payBill(payment: Payment): String
+    + queryStatus(paymentReference: String): String
+  }
+
+  class AquaCoAdapter implements BillerAdapter {
+    - soapEndpointUrl: String
+    + inquireBill(targetInput: String): BillInquiry
+    + payBill(payment: Payment): String
+    + queryStatus(paymentReference: String): String
+  }
+
+  class TopUpNetAdapter implements BillerAdapter {
+    - endpointUrl: String
+    - sharedSecret: String
+    + inquireBill(targetInput: String): BillInquiry
+    + payBill(payment: Payment): String
+    + queryStatus(paymentReference: String): String
+    + verifyCallbackSignature(signature: String, payload: String): Boolean
+  }
+
+  class NetCoBatchAdapter implements BillerAdapter {
+    - batchFilePath: String
+    + inquireBill(targetInput: String): BillInquiry
+    + payBill(payment: Payment): String
+    + queryStatus(paymentReference: String): String
+  }
+}
+
+package "Notifications (Observer Pattern)" {
+  enum NotificationChannel {
+    SMS
+    PUSH
+    EMAIL
+  }
+
+  enum NotificationStatus {
+    PENDING
+    DELIVERED
+    UNDELIVERED
+  }
+
+  class NotificationTemplate {
+    - templateId: String
+    - eventType: String
+    - channel: NotificationChannel
+    - bodyTemplate: String
+  }
+
+  class Notification {
+    - id: String
+    - paymentId: String
+    - customerId: String
+    - channel: NotificationChannel
+    - recipient: String
+    - status: NotificationStatus
+    - attemptCount: Integer = 0
+    - lastError: String
+    - dispatchedAt: DateTime
+    + retry(): Boolean
+  }
+
+  class NotificationService <<Observer>> {
+    + onPaymentCompleted(payment: Payment): void
+    + onPaymentFailed(payment: Payment): void
+    + dispatchWithRetry(notification: Notification): void
+  }
+}
+
+package "Support, Audit & Reconciliation (Command Pattern)" {
+  interface Command <<Command>> {
+    + execute(): void
+  }
+
+  class RequeryCommand implements Command {
+    - paymentReference: String
+    - attemptNumber: Integer
+    + execute(): void
+  }
+
+  enum RefundRequestStatus {
+    PENDING_APPROVAL
+    APPROVED
+    REJECTED
+  }
+
+  enum DiscrepancyType {
+    MATCHED
+    BILLER_PAID_PAYLINK_FAILED
+    MISSING_AT_BILLER
+    MISSING_AT_PAYLINK
+    AMOUNT_MISMATCH
+  }
+
+  class RefundRequest {
+    - id: String
+    - paymentId: String
+    - customerId: String
+    - requestReason: String
+    - status: RefundRequestStatus
+    - reviewedBy: String
+    - decisionReason: String
+    - createdAt: DateTime
+    - resolvedAt: DateTime
+    + approve(supportUser: String): void
+    + reject(supportUser: String, reason: String): void
+  }
+
+  class AuditLog <<Immutable>> {
+    - id: String
+    - actorId: String
+    - actorRole: String
+    - actionType: String
+    - targetEntity: String
+    - targetEntityRef: String
+    - amount: Decimal
+    - beforeState: String
+    - afterState: String
+    - reason: String
+    - correlationId: String
+    - timestamp: DateTime
+  }
+
+  class ReconciliationRecord {
+    - id: String
+    - reconciliationDate: Date
+    - billerId: String
+    - paymentReference: String
+    - billerReference: String
+    - discrepancyType: DiscrepancyType
+    - paylinkAmount: Decimal
+    - billerAmount: Decimal
+    - status: String
+    - resolutionAction: String
+    - createdAt: DateTime
+  }
+}
+
+' Relationships & Associations
+Customer "1" *-- "1" Wallet : owns >
+Agent "1" *-- "1" Wallet : owns agent wallet >
+Customer "1" -- "0..1" Agent : registers as >
+Wallet "1" *-- "0..*" LedgerEntry : records >
+
+Customer "1" -- "0..*" Payment : initiates >
+Agent "0..1" -- "0..*" Payment : assists >
+Payment "1" *-- "1..*" PaymentTransitionHistory : tracks >
+
+Biller "1" *-- "1..*" BillerService : offers >
+BillerService "1" -- "0..*" Payment : applies to <
+
+FeeService ..> FeeCalculationStrategy : delegates to >
+BillerAdapterFactory ..> BillerAdapter : instantiates >
+
+Customer "1" -- "0..*" BillInquiry : runs >
+BillerService "1" -- "0..*" BillInquiry : targets <
+
+Payment "1" -- "0..1" RefundRequest : disputed by <
+Customer "1" -- "0..*" RefundRequest : submits >
+
+NotificationService ..> Notification : creates & sends >
+NotificationService ..> NotificationTemplate : formats via >
+Payment "1" -- "0..*" Notification : triggers >
+Customer "1" -- "0..*" Notification : receives >
+
+Biller "1" -- "1" BillerAdapter : uses >
+Biller "1" -- "0..*" ReconciliationRecord : reports <
+Payment "0..1" -- "0..*" ReconciliationRecord : matched in <
+
+@enduml
