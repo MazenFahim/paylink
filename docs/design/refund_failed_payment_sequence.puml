@@ -1,0 +1,160 @@
+@startuml PayLink_Refund_Failed_Payment_Sequence
+autonumber "<b>[00]</b>"
+skinparam shadowing false
+skinparam roundcorner 4
+skinparam BoxPadding 10
+skinparam ParticipantPadding 10
+
+skinparam sequence {
+  ArrowColor #334155
+  ActorBorderColor #334155
+  LifeLineBorderColor #64748B
+  LifeLineBackgroundColor #F1F5F9
+  ParticipantBorderColor #334155
+  ParticipantBackgroundColor #FFFFFF
+}
+
+actor "External Trigger / Job" as EventSource
+boundary "CallbackAPI / JobController" as Trigger
+control "PaymentService" as PaySvc
+database "PaymentRepository" as PayRepo
+control "WalletService" as WalletSvc
+database "Ledger (Append-Only)" as Ledger
+control "AuditService" as Audit
+queue "NotificationService" as Notify
+actor "Customer" as Customer
+
+== Scenario 1: Automatic Refund on Definite Biller Refusal (FR-12, Hard Case #3, US-20) ==
+note over EventSource, Customer
+  Occurs when an in-flight payment with held funds is definitively refused by the biller
+  (e.g., AquaCo SOAP error 'ERR_OVERPAYMENT' or TopUpNet signed 'failed' callback).
+end note
+
+EventSource -> Trigger: deliverFailureEvent(paymentRef="PAY-2026-0002", reason="ERR_OVERPAYMENT")
+activate Trigger
+
+Trigger -> PaySvc: processPaymentFailure("PAY-2026-0002", "ERR_OVERPAYMENT")
+activate PaySvc
+
+PaySvc -> PayRepo: findByReference("PAY-2026-0002")
+activate PayRepo
+PayRepo --> PaySvc: paymentEntity (state = SENT_TO_BILLER, totalAmount = 352.50, fundsHeld = true)
+deactivate PayRepo
+
+alt Payment Already in REFUNDED State (Hard Case #6, US-20, US-25)
+  PaySvc -> Audit: logWarning("DUPLICATE_FAILURE_CALLBACK_IGNORED", "PAY-2026-0002")
+  PaySvc --> Trigger: 200 OK (Duplicate ignored idempotently)
+  note right of PaySvc: No second release entry created;\nWallet balance remains unchanged.
+
+else Valid Failure with Held Funds (SentToBiller -> Failed -> Refunded)
+  PaySvc -> PaySvc: transitionState(SENT_TO_BILLER -> FAILED, "ERR_OVERPAYMENT")
+  PaySvc -> PayRepo: updateState(FAILED)
+  
+  PaySvc -> PaySvc: transitionState(FAILED -> REFUNDED, "AUTOMATIC_HOLD_RELEASE")
+  PaySvc -> PayRepo: updateState(REFUNDED)
+  
+  PaySvc -> WalletSvc: releaseHeldFunds(walletId, 352.50, "PAY-2026-0002")
+  activate WalletSvc
+  
+  WalletSvc -> Ledger: appendEntry(-352.50, HELD, "payment_release")
+  activate Ledger
+  WalletSvc -> Ledger: appendEntry(+352.50, AVAILABLE, "payment_release")
+  Ledger --> WalletSvc: ok (Available balance restored)
+  deactivate Ledger
+  
+  WalletSvc --> PaySvc: fundsReleasedConfirmation()
+  deactivate WalletSvc
+  
+  PaySvc -> Audit: logAction("PAYMENT_REFUNDED", actor="SYSTEM", amount=352.50, ref="PAY-2026-0002")
+  
+  PaySvc -> Notify: onPaymentRefunded(payment)
+  activate Notify
+  Notify -> Customer: SMS & Push ("Payment failed: ERR_OVERPAYMENT. 352.50 EGP released to your wallet.")
+  deactivate Notify
+
+  PaySvc --> Trigger: 200 OK (Payment Failed and Refunded)
+end
+deactivate PaySvc
+deactivate Trigger
+
+== Scenario 2: Nightly Reconciliation Resolves UNKNOWN to FAILED & REFUNDED (FR-26, US-40) ==
+
+EventSource -> Trigger: executeNightlyReconciliation(settlementFile)
+activate Trigger
+
+Trigger -> PaySvc: reconcileTransactions(date="2026-12-01", biller="ElectroCo")
+activate PaySvc
+
+PaySvc -> PayRepo: findUnknownPayments(date="2026-12-01", biller="ElectroCo")
+activate PayRepo
+PayRepo --> PaySvc: [paymentPAY103 (state = UNKNOWN, held = 352.50 EGP)]
+deactivate PayRepo
+
+note over PaySvc: ElectroCo settlement file confirms PAY-103 was NOT received.\nDefinitive non-receipt proven (US-40).
+
+PaySvc -> PaySvc: transitionState(UNKNOWN -> FAILED, "RECONCILIATION_NOT_AT_BILLER")
+PaySvc -> PaySvc: transitionState(FAILED -> REFUNDED, "RECONCILIATION_AUTO_REFUND")
+PaySvc -> PayRepo: updateState(REFUNDED)
+
+PaySvc -> WalletSvc: releaseHeldFunds(walletId, 352.50, "PAY-103")
+activate WalletSvc
+WalletSvc -> Ledger: appendEntry(-352.50, HELD, "payment_release")
+WalletSvc -> Ledger: appendEntry(+352.50, AVAILABLE, "payment_release")
+deactivate WalletSvc
+
+PaySvc -> Audit: logAction("RECONCILIATION_REFUND", "PAY-103", 352.50)
+PaySvc -> Notify: onPaymentRefunded(paymentPAY103)
+PaySvc --> Trigger: reconciliationSummary(resolvedUnknownCount = 1)
+deactivate PaySvc
+deactivate Trigger
+
+== Scenario 3: Non-Refund Scenarios (Do NOT Result in Automatic Refund) ==
+
+group Case A: Payment was REJECTED during validation / limits (FR-9, FR-18, US-15, US-32)
+  Customer -> Trigger: checkRefundStatus(rejectedPaymentRef="PAY-REJ-01")
+  activate Trigger
+  Trigger -> PaySvc: inspectPayment("PAY-REJ-01")
+  activate PaySvc
+  PaySvc -> PayRepo: findByReference("PAY-REJ-01")
+  activate PayRepo
+  PayRepo --> PaySvc: paymentEntity (state = REJECTED, fundsHeld = false)
+  deactivate PayRepo
+  note over PaySvc: Since state is REJECTED, no hold ledger entry was ever created.\nNo funds were debited, so no refund is applicable!
+  PaySvc --> Trigger: statusResponse(state = REJECTED, refundApplicable = false)
+  Trigger --> Customer: "Payment was rejected; no funds were ever debited or held."
+  deactivate PaySvc
+  deactivate Trigger
+end
+
+group Case B: Payment is in UNKNOWN State Awaiting Biller Clarification (Section 2.5, US-18, US-23)
+  Customer -> Trigger: requestImmediateRefundForUnknown("PAY-UNK-99")
+  activate Trigger
+  Trigger -> PaySvc: attemptRefund("PAY-UNK-99")
+  activate PaySvc
+  PaySvc -> PayRepo: findByReference("PAY-UNK-99")
+  activate PayRepo
+  PayRepo --> PaySvc: paymentEntity (state = UNKNOWN, fundsHeld = true)
+  deactivate PayRepo
+  note over PaySvc: Brief Section 2.5 Rule: A payment in Unknown is NEVER refunded automatically!\nMoney is only returned once the system is sure the biller did not receive it.\nTransition UNKNOWN -> REFUNDED is strictly FORBIDDEN.
+  PaySvc --> Trigger: error("UNKNOWN_CANNOT_BE_REFUNDED_UNTIL_CONFIRMED")
+  Trigger --> Customer: 400 Bad Request: "Payment is pending verification with biller.\nFunds remain held to prevent double spending."
+  deactivate PaySvc
+  deactivate Trigger
+end
+
+group Case C: Nightly Reconciliation Discrepancy - Hard Case #7 (FR-26, US-40)
+  note over Trigger, PaySvc
+    If a payment was previously marked Failed/Refunded, but the biller's settlement file
+    reports it as PAID: PayLink flags 'BillerPaid_PayLinkFailed' for Support review.
+    It does NOT silently alter state or double-refund/debit!
+  end note
+  Trigger -> PaySvc: processDiscrepancy("PAY-101", "BillerPaid_PayLinkFailed")
+  activate Trigger
+  activate PaySvc
+  PaySvc -> Audit: logDiscrepancy("BillerPaid_PayLinkFailed", "PAY-101")
+  PaySvc --> Trigger: flaggedForSupportReview(discrepancyId="DISC-101")
+  deactivate PaySvc
+  deactivate Trigger
+end
+
+@enduml
