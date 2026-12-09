@@ -1,8 +1,10 @@
 from fastapi import APIRouter
 
 from app.core.config import settings
+from app.modules.wallet.router import router as wallet_router
 
 api_router = APIRouter()
+api_router.include_router(wallet_router)
 
 
 @api_router.get("/health", tags=["health"])
