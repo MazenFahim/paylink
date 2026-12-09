@@ -47,7 +47,7 @@ class WalletService:
         self.db = db
 
     # -----------------------------------------------------------------------
-    # Helpers & Examples (Done for you!)
+    # Account & Balance Queries / Helpers
     # -----------------------------------------------------------------------
 
     def create_customer(self, payload: CustomerCreateRequest) -> tuple[User, Wallet]:
@@ -183,7 +183,7 @@ class WalletService:
         )
 
     # -----------------------------------------------------------------------
-    # YOUR TASK 2: Implement the 5 money-movement methods below!
+    # Money-Movement Operations (Append-Only Ledger)
     # -----------------------------------------------------------------------
 
     def top_up(

@@ -14,6 +14,7 @@ from app.main import create_app
 
 # Import models so Base.metadata knows about all tables
 from app.modules.wallet import models as wallet_models  # noqa: F401
+from app.modules.payments import models as payment_models  # noqa: F401
 
 
 @pytest.fixture()

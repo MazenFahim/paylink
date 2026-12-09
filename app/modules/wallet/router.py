@@ -1,7 +1,6 @@
 """FastAPI HTTP endpoints for Person 1 (Accounts & Wallet).
 
-Think of APIRouter like a Gin RouterGroup (`r.Group("/api/v1")`),
-and `Depends(get_db)` like dependency injection that opens/closes a DB session per request.
+Provides customer registration, wallet balance lookup, top-ups, and ledger history.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status

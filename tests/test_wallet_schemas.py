@@ -1,4 +1,4 @@
-"""Unit tests for Task 1: Person 1 Wallet Pydantic schemas."""
+"""Unit tests for Person 1 Wallet Pydantic schemas."""
 
 from datetime import datetime, timezone
 from decimal import Decimal

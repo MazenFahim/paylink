@@ -1,4 +1,4 @@
-"""API integration tests for Task 3: Person 1 Wallet HTTP endpoints."""
+"""API integration tests for Person 1 Wallet HTTP endpoints."""
 
 from fastapi.testclient import TestClient
 

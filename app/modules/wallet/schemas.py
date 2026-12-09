@@ -9,7 +9,7 @@ from app.contracts.interfaces import AccountStatus, VerificationLevel
 
 
 # ---------------------------------------------------------------------------
-# Example (Done for you!) — Customer creation request & response
+# Customer registration request & response schemas
 # ---------------------------------------------------------------------------
 
 class CustomerCreateRequest(BaseModel):
@@ -39,7 +39,7 @@ class CustomerResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# YOUR TASK 1: Complete the 3 schemas below!
+# Wallet top-up, balance, and ledger entry schemas
 # ---------------------------------------------------------------------------
 
 class TopUpRequest(BaseModel):

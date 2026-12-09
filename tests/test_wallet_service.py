@@ -1,4 +1,4 @@
-"""Unit & hard-case tests for Task 2: Person 1 WalletService."""
+"""Unit & hard-case tests for Person 1 WalletService."""
 
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
