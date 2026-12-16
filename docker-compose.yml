@@ -1,0 +1,70 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-paylink}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-paylink}
+      POSTGRES_DB: ${POSTGRES_DB:-paylink}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mock-billers:
+    build:
+      context: .
+      dockerfile: mock_billers/Dockerfile
+    restart: unless-stopped
+    environment:
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-dev-electroco-secret}
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-dev-topupnet-callback-secret}
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health').read()"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_NAME: ${APP_NAME:-PayLink}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      DEBUG: ${DEBUG:-false}
+      PAYLINK_AUTO_INIT_DB: ${PAYLINK_AUTO_INIT_DB:-true}
+      AUTO_INIT_DB: ${AUTO_INIT_DB:-true}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-paylink}:${POSTGRES_PASSWORD:-paylink}@db:5432/${POSTGRES_DB:-paylink}
+      BILLER_TIMEOUT_SECONDS: ${BILLER_TIMEOUT_SECONDS:-10.0}
+      ELECTROCO_BASE_URL: http://mock-billers:8001/electroco
+      ELECTROCO_API_VERSION: ${ELECTROCO_API_VERSION:-v2}
+      ELECTROCO_SIGNING_SECRET: ${ELECTROCO_SIGNING_SECRET:-dev-electroco-secret}
+      AQUACO_BASE_URL: http://mock-billers:8001/aquaco
+      TOPUPNET_BASE_URL: http://mock-billers:8001/topupnet
+      TOPUPNET_CALLBACK_URL: http://api:8000/callbacks/topupnet
+      TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-dev-topupnet-callback-secret}
+      NOTIFICATION_MAX_RETRIES: ${NOTIFICATION_MAX_RETRIES:-3}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      mock-billers:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health').read()"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres_data:
