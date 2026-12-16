@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
@@ -21,6 +22,7 @@ class CustomerCreateRequest(BaseModel):
     national_id: str = Field(..., min_length=14, max_length=14)
     password: str = Field(..., min_length=6)
     verification_level: VerificationLevel = VerificationLevel.BASIC
+    push_token: str | None = Field(default=None, max_length=255)
 
 
 class CustomerResponse(BaseModel):
@@ -36,6 +38,7 @@ class CustomerResponse(BaseModel):
     status: AccountStatus
     daily_payment_limit: Decimal
     wallet_id: str | None = None
+    push_token: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -45,7 +48,31 @@ class CustomerResponse(BaseModel):
 class TopUpRequest(BaseModel):
     amount: Decimal = Field(..., gt=0, decimal_places=2)
     reference: str = Field("")
-    description: str | None = None 
+    description: str | None = None
+    source: Literal["card", "agent_cash"] = "card"
+    card_token: str | None = None
+    agent_id: str | None = None
+
+
+class CustomerBlockRequest(BaseModel):
+    reason: str = Field(..., min_length=1, max_length=500)
+    actor_id: str = Field(default="support", min_length=1)
+
+
+class AgentCreateRequest(BaseModel):
+    customer_id: str = Field(..., min_length=1)
+    terminal_id: str = Field(..., min_length=1, max_length=50)
+    shop_name: str | None = Field(default=None, max_length=100)
+
+
+class AgentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    agent_id: str
+    customer_id: str
+    terminal_id: str
+    shop_name: str | None = None
+    wallet_id: str | None = None
 
 
 class WalletBalanceResponse(BaseModel):

@@ -32,6 +32,7 @@ class BillerOutcomeStatus(str, Enum):
     """Normalized outcome returned by any Biller Adapter (Person 4)."""
 
     CONFIRMED = "CONFIRMED"  # Biller definitively accepted the payment
+    PENDING = "PENDING"      # Async biller (e.g. TopUpNet) accepted and will callback later
     REFUSED = "REFUSED"      # Biller definitively rejected the payment
     TIMEOUT = "TIMEOUT"      # No answer within 10s -> payment becomes Unknown
 
@@ -55,6 +56,10 @@ class CustomerAccountDTO:
     verification_level: VerificationLevel
     status: AccountStatus
     daily_payment_limit: Decimal
+    blocked_until: datetime | None = None
+    mobile_number: str = ""
+    email: str = ""
+    push_token: str | None = None
 
 
 @dataclass(frozen=True)
@@ -69,6 +74,9 @@ class FeeCalculationDTO:
 class FraudCheckResultDTO:
     approved: bool
     reason: str | None = None
+    rejection_code: str | None = None
+    trigger_temp_block: bool = False
+    block_duration_minutes: int = 10
 
 
 @dataclass(frozen=True)
@@ -88,6 +96,12 @@ class PaymentEvent:
     customer_id: str
     amount: Decimal
     status: str
+    biller_code: str = ""
+    biller_name: str = ""
+    bill_amount: Decimal = Decimal("0.00")
+    service_fee: Decimal = Decimal("0.00")
+    failure_reason: str | None = None
+    refunded: bool = False
     occurred_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
@@ -108,6 +122,10 @@ class WalletServiceProtocol(Protocol):
 
     def refund(self, wallet_id: str, amount: Decimal, payment_id: str, reason: str) -> None: ...
 
+    def credit_commission(self, agent_id: str, amount: Decimal, payment_id: str) -> None: ...
+
+    def apply_temporary_block(self, customer_id: str, minutes: int, reason: str) -> None: ...
+
     def get_customer_account(self, customer_id: str) -> CustomerAccountDTO: ...
 
 
@@ -126,6 +144,11 @@ class BusinessRulesProtocol(Protocol):
         self,
         customer: CustomerAccountDTO,
         total_amount: Decimal,
+        *,
+        service_id: str = "",
+        bill_amount: Decimal | None = None,
+        today_spent: Decimal = Decimal("0.00"),
+        recent_attempts_60s: int = 0,
     ) -> FraudCheckResultDTO: ...
 
 

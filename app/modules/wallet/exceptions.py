@@ -31,3 +31,15 @@ class HoldAlreadyProcessedError(WalletDomainError):
 
 class AccountBlockedError(WalletDomainError):
     """Raised when a blocked or suspended account attempts a wallet operation."""
+
+
+class DuplicateCustomerError(WalletDomainError):
+    """Raised when registration reuses an already-registered mobile, email, or national ID."""
+
+
+class CardDeclinedError(WalletDomainError):
+    """Raised when a simulated card top-up is declined."""
+
+
+class AgentNotFoundError(WalletDomainError):
+    """Raised when an agent_id does not exist."""

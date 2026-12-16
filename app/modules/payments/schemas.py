@@ -83,4 +83,39 @@ class RefundRequestResponse(BaseModel):
     customer_id: str
     request_reason: str
     status: str
+    reviewed_by: str | None = None
+    decision_reason: str | None = None
     created_at: datetime
+    resolved_at: datetime | None = None
+
+
+class RefundDecisionRequest(BaseModel):
+    """Support employee approval/rejection payload for a refund request."""
+
+    reviewer_id: str = Field(..., min_length=1)
+    reason: str = Field(..., min_length=1)
+
+
+class BillInquiryRequest(BaseModel):
+    """Pre-payment inquiry request showing bill amount, fee, and total without holding funds."""
+
+    service_id: str = Field(..., min_length=1)
+    bill_amount: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    target_input: str = Field(..., min_length=1, max_length=100)
+    agent_id: str | None = None
+
+
+class BillInquiryResponse(BaseModel):
+    """Pre-payment quote returned to the customer (FR-8)."""
+
+    service_id: str
+    bill_amount: Decimal
+    service_fee: Decimal
+    total_amount: Decimal
+    agent_commission: Decimal = Decimal("0.00")
+
+
+class PaymentDetailResponse(PaymentResponse):
+    """Payment response enriched with chronological state transitions (FR-20)."""
+
+    transitions: list[PaymentTransitionResponse] = Field(default_factory=list)
