@@ -1,12 +1,12 @@
-"""Notification service with independent channel delivery, 3-retry limit, and Observer."""
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
 import inspect
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
-from app.core.config import Settings, settings as default_settings
+from app.core.config import Settings
+from app.core.config import settings as default_settings
 from app.notifications.events import (
     PaymentEventObserver,
     PaymentEventType,
@@ -23,7 +23,6 @@ from app.notifications.models import (
 from app.notifications.providers import (
     HttpNotificationProvider,
     LoggingNotificationProvider,
-    NotificationDeliveryError,
     NotificationProvider,
 )
 from app.notifications.templates import (
@@ -33,8 +32,6 @@ from app.notifications.templates import (
 )
 
 logger = logging.getLogger(__name__)
-
-
 class NotificationService:
     """Dispatches SMS, push, and email receipts and handles retries independently."""
 
@@ -149,7 +146,7 @@ class NotificationService:
             await provider.send(recipient, rendered)
             record.status = NotificationStatus.DELIVERED
             record.last_error = None
-        except (NotificationDeliveryError, Exception) as exc:
+        except Exception as exc: # noqa: BLE001
             record.status = NotificationStatus.PENDING
             record.last_error = str(exc)
             logger.warning(
@@ -190,7 +187,7 @@ class NotificationService:
             await provider.send(record.recipient, message)
             record.status = NotificationStatus.DELIVERED
             record.last_error = None
-        except (NotificationDeliveryError, Exception) as exc:
+        except  Exception as exc:# noqa: BLE001
             record.last_error = str(exc)
             if record.attempt_count >= self.max_retries:
                 record.status = NotificationStatus.UNDELIVERED

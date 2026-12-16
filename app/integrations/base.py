@@ -9,6 +9,7 @@ from app.integrations.contracts import (
     BillInquiryResponse,
 )
 
+
 # Abstract base class defining the unified contract for every biller adapter.
 class BillerAdapter(ABC):
     biller_code: str

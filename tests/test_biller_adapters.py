@@ -41,7 +41,7 @@ def test_money_helpers_reject_floats_and_round_half_up() -> None:
     assert to_money("350.005") == Decimal("350.01")
     assert to_piasters(Decimal("350.00")) == 35000
     assert from_piasters(35000) == Decimal("350.00")
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         to_money(350.0)  # type: ignore[arg-type]
 
 

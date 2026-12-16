@@ -28,8 +28,7 @@ def verify_topupnet_signature(raw_body: bytes, signature: str | None, secret: st
     if not signature or not secret:
         return False
     cleaned = signature.strip()
-    if cleaned.startswith("sha256="):
-        cleaned = cleaned[len("sha256="):]
+    cleaned = cleaned.removeprefix("sha256=")
     expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected.lower(), cleaned.lower())
 

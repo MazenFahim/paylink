@@ -21,7 +21,11 @@ from app.notifications.providers import (
     NotificationProvider,
 )
 from app.notifications.service import NotificationObserver, NotificationService
-from app.notifications.templates import NotificationChannel, RenderedMessage, render_notification
+from app.notifications.templates import (
+    NotificationChannel,
+    RenderedMessage,
+    render_notification,
+)
 
 __all__ = [
     "CustomerContact",

@@ -1,15 +1,14 @@
-"""Factory helpers and Person 3 bridge for PayLink biller adapters."""
-
 import asyncio
 from collections.abc import Coroutine
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, TypeVar
+from typing import Any, ClassVar
 
 import httpx
 
-from app.core.config import Settings, settings as default_settings
+from app.core.config import Settings
+from app.core.config import settings as default_settings
 from app.integrations.aquaco import AquaCoAdapter
 from app.integrations.base import BillerAdapterRegistry
 from app.integrations.contracts import (
@@ -21,10 +20,8 @@ from app.integrations.contracts import (
 from app.integrations.electroco import ElectroCoAdapter
 from app.integrations.topupnet import TopUpNetAdapter
 
-_T = TypeVar("_T")
 
-
-def _run_async(coro: Coroutine[Any, Any, _T]) -> _T:
+def _run_async[T](coro: Coroutine[Any, Any, T]) -> T:
     """Run an async adapter coroutine safely from synchronous FastAPI/SQLAlchemy services."""
     try:
         asyncio.get_running_loop()
@@ -79,7 +76,7 @@ def create_default_biller_registry(
 class BillerAdapterBridge:
     """Synchronous bridge implementing Person 3's BillerAdapterProtocol via Person 4's registry."""
 
-    _SERVICE_ALIASES: dict[str, tuple[str, str, str]] = {
+    _SERVICE_ALIASES: ClassVar[dict[str, tuple[str, str, str]]] = {
         "electroco": ("electroco", "electricity", "meter_number"),
         "electricity": ("electroco", "electricity", "meter_number"),
         "aquaco": ("aquaco", "water", "account_number"),
@@ -148,7 +145,10 @@ class BillerAdapterBridge:
             mapped_name = "TIMEOUT"
 
         try:
-            from app.contracts.interfaces import BillerOutcomeStatus, BillerPaymentResultDTO
+            from app.contracts.interfaces import (
+                BillerOutcomeStatus,
+                BillerPaymentResultDTO,
+            )
 
             return BillerPaymentResultDTO(
                 status=BillerOutcomeStatus(mapped_name),

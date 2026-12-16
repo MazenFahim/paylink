@@ -2,10 +2,6 @@ name: PayLink CI/CD
 
 on:
   push:
-    branches:
-      - main
-      - person4-integrations
-      - "feature/**"
   pull_request:
     branches:
       - main

@@ -22,6 +22,8 @@ from app.integrations.contracts import (
 from app.integrations.factory import BillerAdapterBridge, create_default_biller_registry
 
 __all__ = [
+    "BillInquiryRequest",
+    "BillInquiryResponse",
     "BillerAdapter",
     "BillerAdapterBridge",
     "BillerAdapterRegistry",
@@ -34,8 +36,6 @@ __all__ = [
     "BillerTimeoutError",
     "BillerUnavailableError",
     "BillerValidationError",
-    "BillInquiryRequest",
-    "BillInquiryResponse",
     "NormalizedCallbackEvent",
     "NormalizedErrorCode",
     "create_default_biller_registry",

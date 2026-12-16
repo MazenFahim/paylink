@@ -1,6 +1,7 @@
-from collections.abc import Awaitable, Callable
 from typing import Any
+
 import httpx
+
 
 # Execute an async HTTP call using either an injected shared client or a scoped client.
 async def send_http_request(

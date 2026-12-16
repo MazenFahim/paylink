@@ -4,6 +4,7 @@ import asyncio
 from decimal import Decimal
 
 import httpx
+
 from app.notifications import (
     CustomerContact,
     HttpNotificationProvider,

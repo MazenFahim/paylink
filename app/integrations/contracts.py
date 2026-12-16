@@ -1,6 +1,7 @@
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
 from typing import Any
+
 from pydantic import BaseModel, Field
 
 TWO_DP = Decimal("0.01")
@@ -8,7 +9,7 @@ TWO_DP = Decimal("0.01")
 # Convert numeric inputs to exact 2-decimal-place EGP money values.
 def to_money(value: Decimal | int | str) -> Decimal:
     if isinstance(value, float):
-        raise ValueError("Floating point values are not allowed for money amounts")
+        raise TypeError("Floating point values are not allowed for money amounts")
     try:
         dec = Decimal(str(value)) if not isinstance(value, Decimal) else value
     except InvalidOperation as exc:
