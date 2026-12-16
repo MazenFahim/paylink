@@ -1,3 +1,4 @@
+
 name: PayLink CI/CD
 
 on:
@@ -5,6 +6,7 @@ on:
   pull_request:
     branches:
       - main
+      - fastapi-docker-setup
 
 jobs:
   lint-and-test:
@@ -26,6 +28,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install ruff pytest-cov
+
+      - name: Build check
+        run: python -m compileall -q app tests
 
       - name: Run linter (ruff)
         run: ruff check app mock_billers tests

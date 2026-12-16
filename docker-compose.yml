@@ -1,3 +1,4 @@
+
 services:
   db:
     image: postgres:16-alpine
@@ -53,6 +54,10 @@ services:
       TOPUPNET_CALLBACK_URL: http://api:8000/callbacks/topupnet
       TOPUPNET_CALLBACK_SECRET: ${TOPUPNET_CALLBACK_SECRET:-dev-topupnet-callback-secret}
       NOTIFICATION_MAX_RETRIES: ${NOTIFICATION_MAX_RETRIES:-3}
+      NOTIFICATION_RETRY_DELAY_SECONDS: ${NOTIFICATION_RETRY_DELAY_SECONDS:-0.0}
+      SMS_PROVIDER_URL: ${SMS_PROVIDER_URL:-}
+      PUSH_PROVIDER_URL: ${PUSH_PROVIDER_URL:-}
+      EMAIL_PROVIDER_URL: ${EMAIL_PROVIDER_URL:-}
     ports:
       - "8000:8000"
     depends_on:

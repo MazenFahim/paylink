@@ -1,0 +1,265 @@
+@startuml PayLink_ER_Diagram
+skinparam linetype ortho
+skinparam shadowing false
+skinparam roundcorner 4
+
+skinparam entity {
+  BackgroundColor #FFFFFF
+  BorderColor #334155
+  ArrowColor #334155
+}
+
+entity "users" as users {
+  * customer_id : VARCHAR(36) <<PK>>
+  --
+  * full_name : VARCHAR(100)
+  * mobile_number : VARCHAR(20) <<UQ>>
+  * email : VARCHAR(150) <<UQ>>
+  * national_id : VARCHAR(14) <<UQ>>
+  * password_hash : VARCHAR(255)
+  * verification_level : VARCHAR(20)
+  * status : VARCHAR(20)
+  * daily_payment_limit : NUMERIC(12,2)
+  blocked_until : TIMESTAMP
+  block_reason : TEXT
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "agents" as agents {
+  * agent_id : VARCHAR(36) <<PK>>
+  --
+  * customer_id : VARCHAR(36) <<FK, UQ>>
+  * terminal_id : VARCHAR(50) <<UQ>>
+  * commission_rate : NUMERIC(5,4)
+  shop_name : VARCHAR(100)
+  * created_at : TIMESTAMP
+}
+
+entity "wallets" as wallets {
+  * wallet_id : VARCHAR(36) <<PK>>
+  --
+  * owner_id : VARCHAR(36) <<UQ>>
+  * owner_type : VARCHAR(20)
+  * currency : VARCHAR(3)
+  * status : VARCHAR(20)
+  * created_at : TIMESTAMP
+}
+
+entity "ledger_entries" as ledger_entries <<Append-Only>> {
+  * entry_id : VARCHAR(36) <<PK>>
+  --
+  * wallet_id : VARCHAR(36) <<FK>>
+  * amount : NUMERIC(12,2)
+  * balance_bucket : VARCHAR(20)
+  * entry_type : VARCHAR(30)
+  * related_reference : VARCHAR(100)
+  description : TEXT
+  * created_at : TIMESTAMP
+}
+
+entity "billers" as billers {
+  * biller_id : VARCHAR(36) <<PK>>
+  --
+  * biller_code : VARCHAR(50) <<UQ>>
+  * biller_name : VARCHAR(100)
+  * adapter_type : VARCHAR(50)
+  * is_active : BOOLEAN
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "biller_services" as biller_services {
+  * service_id : VARCHAR(36) <<PK>>
+  --
+  * biller_id : VARCHAR(36) <<FK>>
+  * service_code : VARCHAR(50)
+  * service_name : VARCHAR(100)
+  * required_input_field : VARCHAR(50)
+  min_amount : NUMERIC(12,2)
+  max_amount : NUMERIC(12,2)
+  * supports_live_inquiry : BOOLEAN
+  * is_active : BOOLEAN
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "fee_rules" as fee_rules {
+  * fee_rule_id : VARCHAR(36) <<PK>>
+  --
+  biller_id : VARCHAR(36) <<FK>>
+  service_id : VARCHAR(36) <<FK>>
+  * fee_type : VARCHAR(20)
+  fixed_fee : NUMERIC(12,2)
+  percentage_rate : NUMERIC(5,4)
+  min_fee : NUMERIC(12,2)
+  tier_threshold : NUMERIC(12,2)
+  tier1_fee : NUMERIC(12,2)
+  tier2_fee : NUMERIC(12,2)
+  * version : INTEGER
+  * is_active : BOOLEAN
+  * created_at : TIMESTAMP
+}
+
+entity "promotions" as promotions {
+  * promotion_id : VARCHAR(36) <<PK>>
+  --
+  * biller_id : VARCHAR(36) <<FK>>
+  * promo_fee : NUMERIC(12,2)
+  * start_date : TIMESTAMP
+  * end_date : TIMESTAMP
+  * timezone : VARCHAR(50)
+  * is_active : BOOLEAN
+  * created_at : TIMESTAMP
+}
+
+entity "system_limits" as system_limits {
+  * limit_id : VARCHAR(36) <<PK>>
+  --
+  * config_key : VARCHAR(50) <<UQ>>
+  * config_value : VARCHAR(100)
+  description : TEXT
+  * version : INTEGER
+  * updated_at : TIMESTAMP
+}
+
+entity "payments" as payments {
+  * payment_id : VARCHAR(36) <<PK>>
+  --
+  * payment_reference : VARCHAR(50) <<UQ>>
+  * customer_id : VARCHAR(36) <<FK>>
+  agent_id : VARCHAR(36) <<FK>>
+  * service_id : VARCHAR(36) <<FK>>
+  * bill_amount : NUMERIC(12,2)
+  * service_fee : NUMERIC(12,2)
+  * total_amount : NUMERIC(12,2)
+  * target_input : VARCHAR(100)
+  * idempotency_key : VARCHAR(100)
+  * status : VARCHAR(20)
+  rejection_reason : VARCHAR(100)
+  failure_reason : VARCHAR(100)
+  biller_reference : VARCHAR(100)
+  * retry_count : INTEGER
+  inquiry_id : VARCHAR(50)
+  * created_at : TIMESTAMP
+  * updated_at : TIMESTAMP
+}
+
+entity "payment_transitions" as payment_transitions <<Append-Only>> {
+  * transition_id : VARCHAR(36) <<PK>>
+  --
+  * payment_id : VARCHAR(36) <<FK>>
+  * from_state : VARCHAR(20)
+  * to_state : VARCHAR(20)
+  * reason_event : VARCHAR(100)
+  * created_at : TIMESTAMP
+}
+
+entity "refund_requests" as refund_requests {
+  * refund_request_id : VARCHAR(36) <<PK>>
+  --
+  * payment_id : VARCHAR(36) <<FK, UQ>>
+  * customer_id : VARCHAR(36) <<FK>>
+  * request_reason : TEXT
+  * status : VARCHAR(20)
+  reviewed_by : VARCHAR(100)
+  decision_reason : TEXT
+  * created_at : TIMESTAMP
+  resolved_at : TIMESTAMP
+}
+
+entity "notification_templates" as notification_templates {
+  * template_id : VARCHAR(36) <<PK>>
+  --
+  * event_type : VARCHAR(50)
+  * channel : VARCHAR(10)
+  * body_template : TEXT
+  * is_active : BOOLEAN
+  * created_at : TIMESTAMP
+}
+
+entity "notifications" as notifications {
+  * notification_id : VARCHAR(36) <<PK>>
+  --
+  * payment_id : VARCHAR(36) <<FK>>
+  * customer_id : VARCHAR(36) <<FK>>
+  template_id : VARCHAR(36) <<FK>>
+  * channel : VARCHAR(10)
+  * recipient : VARCHAR(150)
+  * status : VARCHAR(20)
+  * attempt_count : INTEGER
+  last_error : TEXT
+  dispatched_at : TIMESTAMP
+  * created_at : TIMESTAMP
+}
+
+entity "audit_logs" as audit_logs <<Append-Only>> {
+  * audit_id : VARCHAR(36) <<PK>>
+  --
+  * actor_id : VARCHAR(50)
+  * actor_role : VARCHAR(30)
+  * action_type : VARCHAR(50)
+  * target_entity : VARCHAR(50)
+  * target_entity_ref : VARCHAR(100)
+  amount : NUMERIC(12,2)
+  before_state : VARCHAR(50)
+  after_state : VARCHAR(50)
+  * reason : TEXT
+  * correlation_id : VARCHAR(100)
+  * created_at : TIMESTAMP
+}
+
+entity "settlement_files" as settlement_files {
+  * file_id : VARCHAR(36) <<PK>>
+  --
+  * biller_id : VARCHAR(36) <<FK>>
+  * file_name : VARCHAR(150)
+  * settlement_date : DATE
+  * total_records : INTEGER
+  * total_amount : NUMERIC(12,2)
+  * status : VARCHAR(20)
+  * uploaded_at : TIMESTAMP
+}
+
+entity "reconciliation_records" as reconciliation_records {
+  * reconciliation_id : VARCHAR(36) <<PK>>
+  --
+  * settlement_file_id : VARCHAR(36) <<FK>>
+  * biller_id : VARCHAR(36) <<FK>>
+  payment_reference : VARCHAR(50)
+  biller_reference : VARCHAR(100)
+  * discrepancy_type : VARCHAR(50)
+  paylink_amount : NUMERIC(12,2)
+  biller_amount : NUMERIC(12,2)
+  * status : VARCHAR(20)
+  resolution_action : VARCHAR(100)
+  * created_at : TIMESTAMP
+}
+
+' Relational Cardinalities
+users ||--|| wallets : "owns"
+agents ||--|| wallets : "owns"
+users ||--o| agents : "acts as"
+wallets ||--o{ ledger_entries : "maintains"
+
+users ||--o{ payments : "submits"
+agents ||--o{ payments : "assists"
+payments ||--|{ payment_transitions : "records"
+
+billers ||--|{ biller_services : "offers"
+billers ||--o{ fee_rules : "configures"
+billers ||--o{ promotions : "runs"
+biller_services ||--o{ payments : "targets"
+
+payments ||--o| refund_requests : "disputed by"
+users ||--o{ refund_requests : "initiates"
+
+payments ||--o{ notifications : "triggers"
+users ||--o{ notifications : "receives"
+notification_templates ||--o{ notifications : "formats"
+
+billers ||--o{ settlement_files : "submits"
+settlement_files ||--|{ reconciliation_records : "contains"
+payments ||--o{ reconciliation_records : "matches"
+
+@enduml

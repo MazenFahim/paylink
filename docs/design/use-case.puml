@@ -1,0 +1,181 @@
+@startuml PayLink_Use_Case_Diagram
+left to right direction
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam usecase {
+  BackgroundColor #F8FAFC
+  BorderColor #334155
+}
+
+' =========================
+' Primary Actors (Left)
+' =========================
+actor "Customer" as Customer
+actor "Agent" as Agent
+actor "System Admin" as Admin
+actor "Customer Support" as Support
+actor "Financial Regulator /\nAuditor" as Auditor
+actor "Scheduler" as Scheduler <<System>>
+
+' =========================
+' Secondary External Actors (Right)
+' =========================
+actor "ElectroCo\n(REST/JSON)" as ElectroCo <<External System>>
+actor "AquaCo\n(SOAP/XML)" as AquaCo <<External System>>
+actor "TopUpNet\n(Async REST)" as TopUpNet <<External System>>
+actor "NetCo\n(Batch CSV - Optional)" as NetCo <<External System>>
+actor "Notification Providers\n(SMS / Push / Email)" as NotifyProviders <<External System>>
+
+' =========================
+' System Boundary
+' =========================
+rectangle "PayLink Backend System" {
+
+  package "Accounts & Wallet" {
+    usecase "Register Account\n(FR-1)" as UC1
+    usecase "Upgrade to Verified\n(FR-2)" as UC2
+    usecase "View Wallet Balance &\nTransaction History (FR-3)" as UC3
+    usecase "Top Up Wallet via\nSimulated Card (FR-4)" as UC4
+    usecase "Record Agent Cash\nTop-Up (FR-4)" as UC5
+    usecase "Hold, Capture & Release\nFunds (FR-12)" as UC6
+    usecase "Record Append-Only\nLedger Entry (FR-5)" as UC7
+    usecase "Request Refund for\nCompleted Payment (FR-27)" as UC8
+  }
+
+  package "Biller Catalog" {
+    usecase "Add, Edit & Disable\nBillers / Services (FR-6)" as UC9
+    usecase "View Available Billers &\nRequired Inputs (FR-7)" as UC10
+  }
+
+  package "Fees & Commissions" {
+    usecase "Calculate Service Fee &\nPromotion (FR-16)" as UC11
+    usecase "Credit Agent 40%\nCommission (FR-17)" as UC12
+    usecase "Update Fees, Limits &\nPromotions at Runtime (FR-24)" as UC13
+  }
+
+  package "Payment Processing & Fraud Checks" {
+    usecase "Run Bill Inquiry\n(FR-8)" as UC14
+    usecase "Pay Bill from Wallet\n(FR-9, FR-10, FR-11)" as UC15
+    usecase "Pay Bill on Behalf of\nCustomer (FR-17)" as UC16
+    usecase "Run Fraud, Velocity &\nLimit Checks (FR-18, FR-19)" as UC17
+  }
+
+  package "Biller Integration" {
+    usecase "Process Biller Payment\nvia Adapter (FR-15)" as UC18
+    usecase "Handle 10s Timeout &\nSchedule Re-queries (FR-13)" as UC19
+    usecase "Process TopUpNet Async\nCallback (FR-14)" as UC20
+  }
+
+  package "Notifications" {
+    usecase "Send Completion / Failure\nNotification (FR-22)" as UC21
+    usecase "Retry Failed Notification\n(Max 3 Retries) (FR-23)" as UC22
+  }
+
+  package "Support, Audit & Reconciliation" {
+    usecase "Search Payment &\nInspect Full History (FR-20)" as UC23
+    usecase "Block / Unblock\nCustomer Account (FR-21)" as UC24
+    usecase "Approve / Reject\nRefund Request (FR-27)" as UC25
+    usecase "Run Daily Reconciliation &\nFlag Discrepancies (FR-26)" as UC26
+    usecase "View Daily Totals Report\n(FR-28)" as UC27
+    usecase "Record & Inspect\nImmutable Audit Log (FR-25)" as UC28
+  }
+}
+
+' =========================
+' Primary Actor Associations
+' =========================
+Customer --> UC1
+Customer --> UC2
+Customer --> UC3
+Customer --> UC4
+Customer --> UC8
+Customer --> UC10
+Customer --> UC14
+Customer --> UC15
+
+Agent --> UC3
+Agent --> UC5
+Agent --> UC10
+Agent --> UC14
+Agent --> UC16
+
+Admin --> UC9
+Admin --> UC13
+Admin --> UC27
+
+Support --> UC2
+Support --> UC23
+Support --> UC24
+Support --> UC25
+Support --> UC26
+
+Auditor --> UC26
+Auditor --> UC28
+
+Scheduler --> UC19
+Scheduler --> UC22
+Scheduler --> UC26
+
+' =========================
+' <<include>> Relationships (Base ..> Included)
+' =========================
+UC14 ..> UC11 : <<include>>
+
+UC15 ..> UC11 : <<include>>
+UC15 ..> UC17 : <<include>>
+UC15 ..> UC6  : <<include>>
+UC15 ..> UC18 : <<include>>
+UC15 ..> UC21 : <<include>>
+
+UC16 ..> UC11 : <<include>>
+UC16 ..> UC17 : <<include>>
+UC16 ..> UC6  : <<include>>
+UC16 ..> UC18 : <<include>>
+UC16 ..> UC21 : <<include>>
+
+UC4  ..> UC7  : <<include>>
+UC5  ..> UC7  : <<include>>
+UC6  ..> UC7  : <<include>>
+UC12 ..> UC7  : <<include>>
+UC25 ..> UC7  : <<include>>
+UC25 ..> UC21 : <<include>>
+
+UC7  ..> UC28 : <<include>>
+UC9  ..> UC28 : <<include>>
+UC13 ..> UC28 : <<include>>
+UC24 ..> UC28 : <<include>>
+UC25 ..> UC28 : <<include>>
+
+' =========================
+' <<extend>> Relationships (Extension ..> Base)
+' =========================
+UC19 ..> UC18 : <<extend>>
+UC20 ..> UC18 : <<extend>>
+UC12 ..> UC16 : <<extend>>
+UC22 ..> UC21 : <<extend>>
+
+' =========================
+' External System Associations
+' =========================
+UC14 --> ElectroCo
+UC14 --> AquaCo
+
+UC18 --> ElectroCo
+UC18 --> AquaCo
+UC18 --> TopUpNet
+UC18 --> NetCo
+
+UC19 --> ElectroCo
+UC19 --> AquaCo
+UC19 --> TopUpNet
+
+TopUpNet --> UC20
+
+UC26 --> ElectroCo
+UC26 --> AquaCo
+UC26 --> NetCo
+
+UC21 --> NotifyProviders
+UC22 --> NotifyProviders
+
+@enduml
