@@ -50,6 +50,8 @@ class FraudCheckRequestDTO(BaseModel):
     blocked_until: datetime | None = None
     today_spent: Decimal
     recent_attempts_60s: int
+    service_min_amount: Decimal | None = None
+    service_max_amount: Decimal | None = None
 
 
 class FraudCheckResultDTO(BaseModel):
@@ -58,3 +60,15 @@ class FraudCheckResultDTO(BaseModel):
     rejection_message: str | None = None
     trigger_temp_block: bool = False
     block_duration_minutes: int = 10
+
+    @property
+    def approved(self) -> bool:
+        """Compatibility alias matching Person 3's FraudCheckResultDTO contract."""
+        return self.passed
+
+    @property
+    def reason(self) -> str | None:
+        """Compatibility alias combining rejection code and message for Person 3."""
+        if self.rejection_code and self.rejection_message:
+            return f"{self.rejection_code}: {self.rejection_message}"
+        return self.rejection_message or self.rejection_code

@@ -1,5 +1,7 @@
+import csv
+import io
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from app.schemas.business_rules import DiscrepancyType
 
 
@@ -29,6 +31,36 @@ class ReconciliationOutcome:
 
 
 class ReconciliationService:
+    REQUIRED_CSV_COLUMNS = {"payment_reference", "biller_reference", "bill_amount", "status"}
+
+    def parse_settlement_csv(self, csv_text: str) -> list[SettlementLineItem]:
+        """Parse and validate a nightly biller settlement CSV file."""
+        reader = csv.DictReader(io.StringIO(csv_text.strip()))
+        if not reader.fieldnames or not self.REQUIRED_CSV_COLUMNS.issubset(set(reader.fieldnames)):
+            raise ValueError(
+                f"Malformed settlement CSV: required columns are {sorted(self.REQUIRED_CSV_COLUMNS)}"
+            )
+        items: list[SettlementLineItem] = []
+        for idx, row in enumerate(reader, start=1):
+            try:
+                ref = (row.get("payment_reference") or "").strip()
+                biller_ref = (row.get("biller_reference") or "").strip()
+                amount = Decimal((row.get("bill_amount") or "").strip())
+                status = (row.get("status") or "").strip()
+            except (InvalidOperation, AttributeError) as exc:
+                raise ValueError(f"Malformed settlement CSV row {idx}") from exc
+            if not ref or not status:
+                raise ValueError(f"Missing payment_reference or status at CSV row {idx}")
+            items.append(
+                SettlementLineItem(
+                    payment_reference=ref,
+                    biller_reference=biller_ref,
+                    bill_amount=amount,
+                    status=status,
+                )
+            )
+        return items
+
     def reconcile(
         self,
         paylink_payments: list[PayLinkPaymentSnapshot],

@@ -1,25 +1,26 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, Depends, HTTPException, Header
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
-from app.models.business_rules import Biller, BillerService, FeeRule, Promotion, SystemLimit
+from app.models.business_rules import (
+    Biller,
+    BillerService,
+    FeeRule,
+    Promotion,
+    ReconciliationRecord,
+    SettlementFile,
+    SystemLimit,
+)
 from app.schemas.business_rules import (
     FeeQuoteDTO,
     FraudCheckRequestDTO,
     FraudCheckResultDTO,
     ServiceConfigDTO,
 )
-from app.services.fee_service import (
-    FeeCalculatorService,
-    FixedFeeStrategy,
-    PercentageFeeStrategy,
-    PromotionalFeeStrategy,
-    TieredFeeStrategy,
-)
-from app.services.fraud_service import FraudCheckPipeline
+from app.services.business_rules_service import BusinessRulesService
 from app.services.reconciliation_service import (
     PayLinkPaymentSnapshot,
     ReconciliationOutcome,
@@ -50,6 +51,36 @@ class CreateServiceRequest(BaseModel):
     is_active: bool = True
 
 
+class UpdateServiceRequest(BaseModel):
+    service_name: str | None = None
+    required_input_field: str | None = None
+    min_amount: Decimal | None = None
+    max_amount: Decimal | None = None
+    supports_live_inquiry: bool | None = None
+    is_active: bool | None = None
+
+
+class CreateFeeRuleRequest(BaseModel):
+    biller_id: str | None = None
+    service_id: str | None = None
+    fee_type: str
+    fixed_fee: Decimal | None = None
+    percentage_rate: Decimal | None = None
+    min_fee: Decimal | None = None
+    tier_threshold: Decimal | None = None
+    tier1_fee: Decimal | None = None
+    tier2_fee: Decimal | None = None
+
+
+class CreatePromotionRequest(BaseModel):
+    biller_id: str
+    promo_fee: Decimal = Decimal("0.00")
+    start_date: datetime
+    end_date: datetime
+    timezone: str = "Africa/Cairo"
+    is_active: bool = True
+
+
 class UpdateFeeRuleRequest(BaseModel):
     fee_type: str
     fixed_fee: Decimal | None = None
@@ -66,8 +97,12 @@ class UpdateLimitRequest(BaseModel):
 
 
 class ReconciliationRunRequest(BaseModel):
+    biller_id: str | None = None
+    file_name: str = "settlement.csv"
+    settlement_date: date | None = None
     paylink_payments: list[PayLinkPaymentSnapshot]
-    settlement_items: list[SettlementLineItem]
+    settlement_items: list[SettlementLineItem] = []
+    csv_content: str | None = None
 
 
 
@@ -130,11 +165,59 @@ def toggle_biller_status(biller_id: str, is_active: bool, db: Session = Depends(
 
 @router.post("/admin/services", dependencies=[Depends(require_admin)])
 def create_service(payload: CreateServiceRequest, db: Session = Depends(get_db)) -> dict:
+    if (
+        payload.min_amount is not None
+        and payload.max_amount is not None
+        and payload.min_amount > payload.max_amount
+    ):
+        raise HTTPException(status_code=422, detail="min_amount cannot exceed max_amount")
     service = BillerService(**payload.model_dump())
     db.add(service)
     db.commit()
     db.refresh(service)
     return {"service_id": service.service_id, "service_code": service.service_code}
+
+
+@router.put("/admin/services/{service_id}", dependencies=[Depends(require_admin)])
+def update_service(service_id: str, payload: UpdateServiceRequest, db: Session = Depends(get_db)) -> dict:
+    service = db.query(BillerService).filter(BillerService.service_id == service_id).first()
+    if not service:
+        raise HTTPException(status_code=404, detail="Service not found")
+    updates = payload.model_dump(exclude_unset=True)
+    new_min = updates.get("min_amount", service.min_amount)
+    new_max = updates.get("max_amount", service.max_amount)
+    if new_min is not None and new_max is not None and new_min > new_max:
+        raise HTTPException(status_code=422, detail="min_amount cannot exceed max_amount")
+    for key, val in updates.items():
+        setattr(service, key, val)
+    db.commit()
+    db.refresh(service)
+    return {"service_id": service.service_id, "service_name": service.service_name, "is_active": service.is_active}
+
+
+@router.post("/admin/fee-rules", dependencies=[Depends(require_admin)])
+def create_fee_rule(payload: CreateFeeRuleRequest, db: Session = Depends(get_db)) -> dict:
+    for val in (payload.fixed_fee, payload.percentage_rate, payload.min_fee, payload.tier1_fee, payload.tier2_fee):
+        if val is not None and val < 0:
+            raise HTTPException(status_code=422, detail="Fee rule values cannot be negative")
+    rule = FeeRule(**payload.model_dump())
+    db.add(rule)
+    db.commit()
+    db.refresh(rule)
+    return {"fee_rule_id": rule.fee_rule_id, "version": rule.version}
+
+
+@router.post("/admin/promotions", dependencies=[Depends(require_admin)])
+def create_promotion(payload: CreatePromotionRequest, db: Session = Depends(get_db)) -> dict:
+    if payload.promo_fee < 0:
+        raise HTTPException(status_code=422, detail="promo_fee cannot be negative")
+    if payload.end_date <= payload.start_date:
+        raise HTTPException(status_code=422, detail="end_date must be after start_date")
+    promo = Promotion(**payload.model_dump())
+    db.add(promo)
+    db.commit()
+    db.refresh(promo)
+    return {"promotion_id": promo.promotion_id, "biller_id": promo.biller_id}
 
 
 
@@ -146,49 +229,17 @@ def calculate_fee_quote(
     has_agent: bool = False,
     db: Session = Depends(get_db),
 ) -> FeeQuoteDTO:
-    service = db.query(BillerService).filter(BillerService.service_id == service_id).first()
-    if not service or not service.is_active:
-        raise HTTPException(status_code=404, detail="SERVICE_UNAVAILABLE")
-
-    rule = (
-        db.query(FeeRule)
-        .filter(FeeRule.service_id == service_id, FeeRule.is_active.is_(True))
-        .order_by(FeeRule.version.desc())
-        .first()
-    )
-
-    if rule and rule.fee_type == "PERCENTAGE":
-        strategy = PercentageFeeStrategy(rule.percentage_rate or Decimal("0.015"), rule.min_fee or Decimal("1.00"))
-    elif rule and rule.fee_type == "TIERED":
-        strategy = TieredFeeStrategy(
-            rule.tier_threshold or Decimal("200.00"),
-            rule.tier1_fee or Decimal("2.00"),
-            rule.tier2_fee or Decimal("4.00"),
+    try:
+        return BusinessRulesService(db).validate_service_and_calculate_fee(
+            service_id=service_id,
+            bill_amount=bill_amount,
+            target_input="quote",
+            agent_id="quote-agent" if has_agent else None,
         )
-    else:
-        strategy = FixedFeeStrategy(rule.fixed_fee if rule and rule.fixed_fee is not None else Decimal("2.50"))
-
-    now_utc = datetime.now(timezone.utc)
-    promo = (
-        db.query(Promotion)
-        .filter(
-            Promotion.biller_id == service.biller_id,
-            Promotion.is_active.is_(True),
-            Promotion.start_date <= now_utc,
-            Promotion.end_date >= now_utc,
-        )
-        .first()
-    )
-    if promo:
-        strategy = PromotionalFeeStrategy(strategy, promo.promo_fee, promo.start_date, promo.end_date)
-
-    calculator = FeeCalculatorService(strategy=strategy)
-    return calculator.calculate(
-        bill_amount=bill_amount,
-        has_agent=has_agent,
-        now_utc=now_utc,
-        rule_id=rule.fee_rule_id if rule else None,
-    )
+    except ValueError as exc:
+        detail = str(exc)
+        code = 404 if "SERVICE_UNAVAILABLE" in detail else 400
+        raise HTTPException(status_code=code, detail=detail) from exc
 
 
 @router.put("/admin/fee-rules/{rule_id}", dependencies=[Depends(require_admin)])
@@ -196,7 +247,11 @@ def update_fee_rule(rule_id: str, payload: UpdateFeeRuleRequest, db: Session = D
     rule = db.query(FeeRule).filter(FeeRule.fee_rule_id == rule_id).first()
     if not rule:
         raise HTTPException(status_code=404, detail="Fee rule not found")
-    for key, val in payload.model_dump(exclude_unset=True).items():
+    updates = payload.model_dump(exclude_unset=True)
+    for field in ("fixed_fee", "percentage_rate", "min_fee", "tier1_fee", "tier2_fee"):
+        if field in updates and updates[field] is not None and updates[field] < 0:
+            raise HTTPException(status_code=422, detail=f"{field} cannot be negative")
+    for key, val in updates.items():
         setattr(rule, key, val)
     rule.version += 1
     db.commit()
@@ -205,6 +260,13 @@ def update_fee_rule(rule_id: str, payload: UpdateFeeRuleRequest, db: Session = D
 
 @router.put("/admin/limits/{config_key}", dependencies=[Depends(require_admin)])
 def update_system_limit(config_key: str, payload: UpdateLimitRequest, db: Session = Depends(get_db)) -> dict:
+    try:
+        numeric_val = Decimal(payload.config_value)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail="config_value must be a valid number") from exc
+    if numeric_val < 0:
+        raise HTTPException(status_code=422, detail="config_value cannot be negative")
+
     limit = db.query(SystemLimit).filter(SystemLimit.config_key == config_key).first()
     if not limit:
         limit = SystemLimit(config_key=config_key, config_value=payload.config_value, description=payload.description)
@@ -221,12 +283,51 @@ def update_system_limit(config_key: str, payload: UpdateLimitRequest, db: Sessio
 
 
 @router.post("/rules/fraud-check", response_model=FraudCheckResultDTO)
-def evaluate_fraud_and_limits(payload: FraudCheckRequestDTO) -> FraudCheckResultDTO:
-    pipeline = FraudCheckPipeline()
-    return pipeline.evaluate(payload)
+def evaluate_fraud_and_limits(
+    payload: FraudCheckRequestDTO,
+    db: Session = Depends(get_db),
+) -> FraudCheckResultDTO:
+    return BusinessRulesService(db).evaluate_fraud_request(payload)
 
 
 @router.post("/admin/reconciliation/run", response_model=list[ReconciliationOutcome], dependencies=[Depends(require_admin)])
-def run_reconciliation(payload: ReconciliationRunRequest) -> list[ReconciliationOutcome]:
+def run_reconciliation(
+    payload: ReconciliationRunRequest,
+    db: Session = Depends(get_db),
+) -> list[ReconciliationOutcome]:
     service = ReconciliationService()
-    return service.reconcile(payload.paylink_payments, payload.settlement_items)
+    items = payload.settlement_items
+    if payload.csv_content is not None:
+        try:
+            items = service.parse_settlement_csv(payload.csv_content)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    outcomes = service.reconcile(payload.paylink_payments, items)
+
+    if payload.biller_id:
+        total_amt = sum((item.bill_amount for item in items), Decimal("0.00"))
+        sfile = SettlementFile(
+            biller_id=payload.biller_id,
+            file_name=payload.file_name,
+            settlement_date=payload.settlement_date or datetime.now(timezone.utc).date(),
+            total_records=len(items),
+            total_amount=total_amt,
+        )
+        db.add(sfile)
+        db.flush()
+        for out in outcomes:
+            db.add(
+                ReconciliationRecord(
+                    settlement_file_id=sfile.file_id,
+                    biller_id=payload.biller_id,
+                    payment_reference=out.payment_reference,
+                    biller_reference=out.biller_reference,
+                    discrepancy_type=out.discrepancy_type.value,
+                    paylink_amount=out.paylink_amount,
+                    biller_amount=out.biller_amount,
+                    resolution_action=out.resolution_action,
+                )
+            )
+        db.commit()
+    return outcomes

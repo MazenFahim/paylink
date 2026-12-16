@@ -27,8 +27,11 @@ class FraudCheckHandler(ABC):
 
 class AccountStatusHandler(FraudCheckHandler):
     def _check(self, request: FraudCheckRequestDTO, now_utc: datetime) -> FraudCheckResultDTO:
-        if request.account_status == "blocked":
-            if request.blocked_until is None or request.blocked_until > now_utc:
+        if request.account_status.strip().lower() in {"blocked", "suspended"}:
+            blocked_until = request.blocked_until
+            if blocked_until is not None and blocked_until.tzinfo is None:
+                blocked_until = blocked_until.replace(tzinfo=timezone.utc)
+            if blocked_until is None or blocked_until > now_utc:
                 return FraudCheckResultDTO(
                     passed=False,
                     rejection_code="ACCOUNT_BLOCKED",
@@ -62,11 +65,21 @@ class SingleLimitHandler(FraudCheckHandler):
         self.max_amount = max_amount
 
     def _check(self, request: FraudCheckRequestDTO, now_utc: datetime) -> FraudCheckResultDTO:
-        if request.bill_amount < self.min_amount or request.bill_amount > self.max_amount:
+        effective_min = (
+            max(self.min_amount, request.service_min_amount)
+            if request.service_min_amount is not None
+            else self.min_amount
+        )
+        effective_max = (
+            min(self.max_amount, request.service_max_amount)
+            if request.service_max_amount is not None
+            else self.max_amount
+        )
+        if request.bill_amount < effective_min or request.bill_amount > effective_max:
             return FraudCheckResultDTO(
                 passed=False,
                 rejection_code="SINGLE_LIMIT_EXCEEDED",
-                rejection_message=f"Bill amount must be between {self.min_amount} and {self.max_amount} EGP.",
+                rejection_message=f"Bill amount must be between {effective_min} and {effective_max} EGP.",
             )
         return FraudCheckResultDTO(passed=True)
 
@@ -82,7 +95,9 @@ class DailyLimitHandler(FraudCheckHandler):
         self.verified_limit = verified_limit
 
     def _check(self, request: FraudCheckRequestDTO, now_utc: datetime) -> FraudCheckResultDTO:
-        limit = self.verified_limit if request.verification_level == "verified" else self.basic_limit
+        # Support both Person 1 ("FULL") and Person 2 ("verified") level names.
+        is_verified = request.verification_level.strip().lower() in {"verified", "full"}
+        limit = self.verified_limit if is_verified else self.basic_limit
         if request.today_spent + request.bill_amount > limit:
             return FraudCheckResultDTO(
                 passed=False,

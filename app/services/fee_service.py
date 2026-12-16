@@ -57,7 +57,9 @@ class PromotionalFeeStrategy(FeeCalculationStrategy):
         self.end_utc = end_utc
 
     def compute_fee(self, bill_amount: Decimal, now_utc: datetime) -> tuple[Decimal, bool]:
-        if self.start_utc <= now_utc <= self.end_utc:
+        start = self.start_utc.replace(tzinfo=timezone.utc) if self.start_utc.tzinfo is None else self.start_utc
+        end = self.end_utc.replace(tzinfo=timezone.utc) if self.end_utc.tzinfo is None else self.end_utc
+        if start <= now_utc <= end:
             return _round_money(self.promo_fee), True
         return self.fallback_strategy.compute_fee(bill_amount, now_utc)
 

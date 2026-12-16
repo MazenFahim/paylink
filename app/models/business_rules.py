@@ -2,7 +2,9 @@ import uuid
 from datetime import datetime, date, timezone
 from decimal import Decimal
 from sqlalchemy import String, Boolean, Integer, Numeric, DateTime, Date, Text, ForeignKey
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base
 
 
 def _uuid() -> str:
@@ -11,10 +13,6 @@ def _uuid() -> str:
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 class Biller(Base):
