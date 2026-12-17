@@ -15,3 +15,7 @@ class InvalidStateTransitionError(PaymentDomainError):
 
 class IdempotencyConflictError(PaymentDomainError):
     """Raised if an idempotency key is reused with different payment parameters."""
+
+
+class UnauthorizedRefundActionError(PaymentDomainError):
+    """Raised when a customer attempts to request a refund for another customer's payment."""

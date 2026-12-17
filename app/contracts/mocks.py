@@ -49,10 +49,16 @@ class MockBusinessRulesService:
         self,
         customer: CustomerAccountDTO,
         total_amount: Decimal,
+        *,
+        service_id: str = "",
+        bill_amount: Decimal | None = None,
+        today_spent: Decimal = Decimal("0.00"),
+        recent_attempts_60s: int = 0,
     ) -> FraudCheckResultDTO:
         if customer.status != AccountStatus.ACTIVE:
             return FraudCheckResultDTO(approved=False, reason="Account is not active")
-        if total_amount > customer.daily_payment_limit:
+        amount_to_check = bill_amount if bill_amount is not None else total_amount
+        if today_spent + amount_to_check > customer.daily_payment_limit:
             return FraudCheckResultDTO(
                 approved=False,
                 reason="Amount exceeds daily payment limit",
@@ -84,6 +90,11 @@ class MockBillerAdapter:
             return BillerPaymentResultDTO(
                 status=BillerOutcomeStatus.CONFIRMED,
                 biller_reference=f"MOCK-BILLER-{uuid.uuid4().hex[:8].upper()}",
+            )
+        if self.next_outcome == BillerOutcomeStatus.PENDING:
+            return BillerPaymentResultDTO(
+                status=BillerOutcomeStatus.PENDING,
+                biller_reference=f"MOCK-ACCEPTED-{uuid.uuid4().hex[:8].upper()}",
             )
         if self.next_outcome == BillerOutcomeStatus.REFUSED:
             return BillerPaymentResultDTO(

@@ -6,13 +6,21 @@ Provides customer registration, wallet balance lookup, top-ups, and ledger histo
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.contracts.interfaces import CustomerAccountDTO
 from app.db.session import get_db
 from app.modules.wallet.exceptions import (
     AccountBlockedError,
+    AgentNotFoundError,
+    CardDeclinedError,
+    CustomerNotFoundError,
+    DuplicateCustomerError,
     InvalidAmountError,
     WalletNotFoundError,
 )
 from app.modules.wallet.schemas import (
+    AgentCreateRequest,
+    AgentResponse,
+    CustomerBlockRequest,
     CustomerCreateRequest,
     CustomerResponse,
     LedgerEntryResponse,
@@ -35,7 +43,10 @@ def create_customer(
 ) -> CustomerResponse:
     """Create a new customer account and automatically open their EGP wallet."""
     service = WalletService(db)
-    user, wallet = service.create_customer(payload)
+    try:
+        user, wallet = service.create_customer(payload)
+    except DuplicateCustomerError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     return CustomerResponse(
         customer_id=user.customer_id,
         full_name=user.full_name,
@@ -44,6 +55,64 @@ def create_customer(
         verification_level=user.verification_level,
         status=user.status,
         daily_payment_limit=user.daily_payment_limit,
+        wallet_id=wallet.wallet_id,
+        push_token=user.push_token,
+    )
+
+
+@router.post("/customers/{customer_id}/verify", response_model=CustomerAccountDTO)
+def verify_customer(
+    customer_id: str,
+    db: Session = Depends(get_db),
+) -> CustomerAccountDTO:
+    """Upgrade a customer to verified level and raise daily limit (FR-2)."""
+    try:
+        return WalletService(db).upgrade_to_verified(customer_id)
+    except CustomerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/customers/{customer_id}/block", response_model=CustomerAccountDTO)
+def block_customer(
+    customer_id: str,
+    payload: CustomerBlockRequest,
+    db: Session = Depends(get_db),
+) -> CustomerAccountDTO:
+    """Block a customer account with an audited support reason (FR-21)."""
+    try:
+        return WalletService(db).block_customer(customer_id, reason=payload.reason, actor_id=payload.actor_id)
+    except CustomerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/customers/{customer_id}/unblock", response_model=CustomerAccountDTO)
+def unblock_customer(
+    customer_id: str,
+    payload: CustomerBlockRequest,
+    db: Session = Depends(get_db),
+) -> CustomerAccountDTO:
+    """Unblock a customer account with an audited support reason (FR-21)."""
+    try:
+        return WalletService(db).unblock_customer(customer_id, reason=payload.reason, actor_id=payload.actor_id)
+    except CustomerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+
+@router.post("/agents", response_model=AgentResponse, status_code=status.HTTP_201_CREATED)
+def register_agent(
+    payload: AgentCreateRequest,
+    db: Session = Depends(get_db),
+) -> AgentResponse:
+    """Register an agent profile and commission wallet (FR-17)."""
+    try:
+        agent, wallet = WalletService(db).create_agent(payload)
+    except CustomerNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    return AgentResponse(
+        agent_id=agent.agent_id,
+        customer_id=agent.customer_id,
+        terminal_id=agent.terminal_id,
+        shop_name=agent.shop_name,
         wallet_id=wallet.wallet_id,
     )
 
@@ -84,10 +153,13 @@ def top_up_wallet(
             amount=payload.amount,
             reference=payload.reference,
             description=payload.description,
+            source=payload.source,
+            card_token=payload.card_token,
+            agent_id=payload.agent_id,
         )
-    except WalletNotFoundError as exc:
+    except (WalletNotFoundError, AgentNotFoundError) as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except (InvalidAmountError, AccountBlockedError) as exc:
+    except (InvalidAmountError, AccountBlockedError, CardDeclinedError) as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     return WalletBalanceResponse(

@@ -37,6 +37,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(150), unique=True, nullable=False)
     national_id: Mapped[str] = mapped_column(String(14), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    push_token: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # UNVERIFIED | BASIC | FULL
     verification_level: Mapped[str] = mapped_column(String(20), default="BASIC", nullable=False)
