@@ -1,4 +1,4 @@
-name: PayLink CI
+name: PayLink CI/CD
 
 on:
   push:
@@ -8,29 +8,96 @@ on:
       - fastapi-docker-setup
 
 jobs:
-  checks:
+  lint-and-test:
+    name: Lint, Unit Tests & Coverage
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Python
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: pip
 
-      - name: Install dependencies
+      - name: Install dependencies and CI tools
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install ruff
+          pip install ruff pytest-cov
 
       - name: Build check
-        run: python -m compileall -q app tests
+        run: python -m compileall -q app mock_billers tests
 
-      - name: Lint
-        run: ruff check .
+      - name: Run linter (ruff)
+        run: ruff check app mock_billers tests
 
-      - name: Run tests
-        run: pytest -v
+      - name: Run tests with coverage threshold (>= 70%)
+        run: pytest --cov=app --cov=mock_billers --cov-report=term-missing --cov-fail-under=70
+
+  docker-build-and-smoke:
+    name: Build Images & Compose Smoke Test
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config >/dev/null
+
+      - name: Build Docker images
+        run: docker compose build
+
+      - name: Start stack and verify health endpoints
+        run: |
+          docker compose up -d
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health && curl -fsS http://127.0.0.1:8001/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs
+          exit 1
+
+      - name: Tear down smoke-test stack
+        if: always()
+        run: docker compose down -v
+
+  deploy-local:
+    name: Local Stack Deployment (main)
+    runs-on: self-hosted
+    needs: docker-build-and-smoke
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.ENABLE_LOCAL_DEPLOY == 'true'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Tag current image for rollback if present
+        run: |
+          if docker image inspect paylink-api:latest >/dev/null 2>&1; then
+            docker tag paylink-api:latest paylink-api:previous
+          fi
+
+      - name: Deploy local stack with Docker Compose
+        run: docker compose up -d --build
+
+      - name: Verify local deployment health or rollback
+        run: |
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:8000/health && curl -fsS http://127.0.0.1:8001/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Health check failed; rolling back to previous image if available"
+          if docker image inspect paylink-api:previous >/dev/null 2>&1; then
+            docker tag paylink-api:previous paylink-api:latest
+            docker compose up -d --no-build api
+          fi
+          exit 1

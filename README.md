@@ -44,3 +44,28 @@ Interactive API docs will be available at:
 ```powershell
 pytest
 ```
+
+## Person 4 — Biller Integrations, Notifications, Docker & CI/CD
+
+- `app/integrations/` — `BillerAdapter`, `BillerAdapterRegistry`, `ElectroCoAdapter` (REST/JSON v1 & signed piaster v2), `AquaCoAdapter` (SOAP/XML), `TopUpNetAdapter` (async REST + HMAC callback verifier)
+- `app/api/callbacks.py` — `POST /callbacks/topupnet` signed webhook endpoint delegating to Person 3's `PaymentCallbackCoordinator`
+- `app/notifications/` — `PaymentEventBus` (Observer pattern), `NotificationService`, message templates, and 3-attempt independent channel retries
+- `mock_billers/` — Local FastAPI mock servers for ElectroCo, AquaCo, and TopUpNet
+- `.github/workflows/ci.yml` — Automated lint, pytest coverage (`>= 70%`), Docker build/smoke test, and `main` local deployment with rollback
+
+### Run Full Stack with Docker Compose
+
+```powershell
+docker compose up --build
+```
+
+Verify health endpoints:
+- API: http://127.0.0.1:8000/health
+- Mock Billers: http://127.0.0.1:8001/health
+
+### Rollback Local Deployment
+
+```powershell
+docker tag paylink-api:previous paylink-api:latest
+docker compose up -d --no-build api
+```
