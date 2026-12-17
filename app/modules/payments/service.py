@@ -8,14 +8,14 @@ Coordinates the end-to-end payment lifecycle across all four modules:
 - Person 4 (BillerAdapterProtocol): biller submission, status queries, notifications
 """
 
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
 import logging
-from typing import Any
 import uuid
+from datetime import UTC, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.contracts.interfaces import (
@@ -117,7 +117,7 @@ class PaymentService:
         cairo_tz = ZoneInfo("Africa/Cairo")
         now_cairo = datetime.now(cairo_tz)
         start_cairo = now_cairo.replace(hour=0, minute=0, second=0, microsecond=0)
-        start_utc = start_cairo.astimezone(timezone.utc)
+        start_utc = start_cairo.astimezone(UTC)
         counting_states = (
             PaymentStatus.FUNDS_HELD.value,
             PaymentStatus.SENT_TO_BILLER.value,
@@ -134,7 +134,7 @@ class PaymentService:
         for row in rows:
             created = row.created_at
             if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
+                created = created.replace(tzinfo=UTC)
             if created >= start_utc:
                 total += Decimal(row.bill_amount)
         return total
@@ -147,7 +147,7 @@ class PaymentService:
         window_seconds: int = 60,
     ) -> int:
         """Count prior distinct payment attempts for velocity check within a rolling 60s window (Q30)."""
-        cutoff = datetime.now(timezone.utc) - timedelta(seconds=window_seconds)
+        cutoff = datetime.now(UTC) - timedelta(seconds=window_seconds)
         rows = self.db.scalars(
             select(Payment).where(Payment.customer_id == customer_id)
         ).all()
@@ -157,7 +157,7 @@ class PaymentService:
                 continue
             created = row.created_at
             if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
+                created = created.replace(tzinfo=UTC)
             if created >= cutoff:
                 count += 1
         return count
@@ -501,7 +501,7 @@ class PaymentService:
         refund_req.status = "APPROVED"
         refund_req.reviewed_by = reviewer_id
         refund_req.decision_reason = reason
-        refund_req.resolved_at = datetime.now(timezone.utc)
+        refund_req.resolved_at = datetime.now(UTC)
         self.db.commit()
         self.db.refresh(refund_req)
         return refund_req
@@ -523,7 +523,7 @@ class PaymentService:
         refund_req.status = "REJECTED"
         refund_req.reviewed_by = reviewer_id
         refund_req.decision_reason = reason
-        refund_req.resolved_at = datetime.now(timezone.utc)
+        refund_req.resolved_at = datetime.now(UTC)
         self.db.commit()
         self.db.refresh(refund_req)
         return refund_req
@@ -545,7 +545,7 @@ class PaymentService:
         for row in self.db.scalars(select(Payment)).all():
             created = row.created_at
             if created.tzinfo is None:
-                created = created.replace(tzinfo=timezone.utc)
+                created = created.replace(tzinfo=UTC)
             if created.astimezone(cairo_tz).date() != target_date:
                 continue
             if row.status == PaymentStatus.COMPLETED.value:

@@ -1,11 +1,12 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
+
 from app.services.fee_service import (
     FeeCalculatorService,
     FixedFeeStrategy,
     PercentageFeeStrategy,
-    TieredFeeStrategy,
     PromotionalFeeStrategy,
+    TieredFeeStrategy,
 )
 
 
@@ -45,14 +46,14 @@ def test_promotional_zero_fee_and_zero_commission() -> None:
     promo = PromotionalFeeStrategy(
         fallback_strategy=base,
         promo_fee=Decimal("0.00"),
-        start_utc=datetime(2026, 12, 1, tzinfo=timezone.utc),
-        end_utc=datetime(2026, 12, 10, tzinfo=timezone.utc),
+        start_utc=datetime(2026, 12, 1, tzinfo=UTC),
+        end_utc=datetime(2026, 12, 10, tzinfo=UTC),
     )
     service = FeeCalculatorService(promo)
     quote = service.calculate(
         bill_amount=Decimal("350.00"),
         has_agent=True,
-        now_utc=datetime(2026, 12, 5, tzinfo=timezone.utc),
+        now_utc=datetime(2026, 12, 5, tzinfo=UTC),
     )
     assert quote.service_fee == Decimal("0.00")
     assert quote.agent_commission == Decimal("0.00")

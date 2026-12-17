@@ -146,7 +146,7 @@ class NotificationService:
             await provider.send(recipient, rendered)
             record.status = NotificationStatus.DELIVERED
             record.last_error = None
-        except Exception as exc: # noqa: BLE001
+        except Exception as exc:
             record.status = NotificationStatus.PENDING
             record.last_error = str(exc)
             logger.warning(
@@ -187,7 +187,7 @@ class NotificationService:
             await provider.send(record.recipient, message)
             record.status = NotificationStatus.DELIVERED
             record.last_error = None
-        except  Exception as exc:# noqa: BLE001
+        except  Exception as exc:
             record.last_error = str(exc)
             if record.attempt_count >= self.max_retries:
                 record.status = NotificationStatus.UNDELIVERED

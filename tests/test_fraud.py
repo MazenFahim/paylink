@@ -1,5 +1,6 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+
 from app.schemas.business_rules import FraudCheckRequestDTO
 from app.services.fraud_service import FraudCheckPipeline
 
@@ -28,7 +29,7 @@ def test_valid_payment_passes_all_checks() -> None:
 
 def test_blocked_account_rejected() -> None:
     pipeline = FraudCheckPipeline()
-    future = datetime.now(timezone.utc) + timedelta(minutes=5)
+    future = datetime.now(UTC) + timedelta(minutes=5)
     result = pipeline.evaluate(_base_request(account_status="blocked", blocked_until=future))
     assert result.passed is False
     assert result.rejection_code == "ACCOUNT_BLOCKED"

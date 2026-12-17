@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
+
 from app.schemas.business_rules import FeeQuoteDTO
 
 
@@ -57,8 +58,8 @@ class PromotionalFeeStrategy(FeeCalculationStrategy):
         self.end_utc = end_utc
 
     def compute_fee(self, bill_amount: Decimal, now_utc: datetime) -> tuple[Decimal, bool]:
-        start = self.start_utc.replace(tzinfo=timezone.utc) if self.start_utc.tzinfo is None else self.start_utc
-        end = self.end_utc.replace(tzinfo=timezone.utc) if self.end_utc.tzinfo is None else self.end_utc
+        start = self.start_utc.replace(tzinfo=UTC) if self.start_utc.tzinfo is None else self.start_utc
+        end = self.end_utc.replace(tzinfo=UTC) if self.end_utc.tzinfo is None else self.end_utc
         if start <= now_utc <= end:
             return _round_money(self.promo_fee), True
         return self.fallback_strategy.compute_fee(bill_amount, now_utc)
@@ -80,7 +81,7 @@ class FeeCalculatorService:
         now_utc: datetime | None = None,
         rule_id: str | None = None,
     ) -> FeeQuoteDTO:
-        current_time = now_utc or datetime.now(timezone.utc)
+        current_time = now_utc or datetime.now(UTC)
         fee, is_promo = self.strategy.compute_fee(bill_amount, current_time)
         commission = _round_money(fee * self.commission_rate) if has_agent else Decimal("0.00")
         return FeeQuoteDTO(

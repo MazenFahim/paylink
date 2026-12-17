@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
+
 from app.schemas.business_rules import FraudCheckRequestDTO, FraudCheckResultDTO
 
 
@@ -30,7 +31,7 @@ class AccountStatusHandler(FraudCheckHandler):
         if request.account_status.strip().lower() in {"blocked", "suspended"}:
             blocked_until = request.blocked_until
             if blocked_until is not None and blocked_until.tzinfo is None:
-                blocked_until = blocked_until.replace(tzinfo=timezone.utc)
+                blocked_until = blocked_until.replace(tzinfo=UTC)
             if blocked_until is None or blocked_until > now_utc:
                 return FraudCheckResultDTO(
                     passed=False,
@@ -125,5 +126,5 @@ class FraudCheckPipeline:
         )
 
     def evaluate(self, request: FraudCheckRequestDTO, now_utc: datetime | None = None) -> FraudCheckResultDTO:
-        current_time = now_utc or datetime.now(timezone.utc)
+        current_time = now_utc or datetime.now(UTC)
         return self.head.handle(request, current_time)

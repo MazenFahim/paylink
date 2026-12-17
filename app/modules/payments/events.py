@@ -28,7 +28,7 @@ class PaymentEventBus:
         for listener in self._listeners:
             try:
                 listener.handle(event)
-            except Exception as exc:  # noqa: BLE001 — intentionally isolate observer failures
+            except Exception as exc:
                 logger.warning(
                     "Listener %s failed for event %s (%s): %s",
                     type(listener).__name__,

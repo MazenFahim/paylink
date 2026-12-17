@@ -5,8 +5,8 @@ immediately. Once Person 2 and Person 4 finish their real modules, we swap
 these mocks out with zero changes to Payment/Wallet business logic.
 """
 
-from decimal import Decimal
 import uuid
+from decimal import Decimal
 
 from app.contracts.interfaces import (
     AccountStatus,
@@ -31,7 +31,7 @@ class MockBusinessRulesService:
         target_input: str,
         agent_id: str | None = None,
     ) -> FeeCalculationDTO:
-        if bill_amount <= Decimal("0"):
+        if bill_amount <= Decimal(0):
             raise ValueError("Bill amount must be positive")
         if not target_input.strip():
             raise ValueError("Target input (meter/phone number) is required")

@@ -296,7 +296,7 @@ class AquaCoAdapter(BillerAdapter):
                 biller_tx_id=fields.get("AquaCoTxId"),
                 raw_code=result_code,
             )
-        if result_code in {"NOT_FOUND"} or fields.get("ErrorCode") == "ERR_TXN_NOT_FOUND":
+        if result_code == "NOT_FOUND" or fields.get("ErrorCode") == "ERR_TXN_NOT_FOUND":
             return BillerStatusResponse(
                 payment_reference=payment_reference,
                 biller_code=self.biller_code,

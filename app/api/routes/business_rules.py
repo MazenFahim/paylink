@@ -1,6 +1,7 @@
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
-from fastapi import APIRouter, Depends, HTTPException, Header
+
+from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -310,7 +311,7 @@ def run_reconciliation(
         sfile = SettlementFile(
             biller_id=payload.biller_id,
             file_name=payload.file_name,
-            settlement_date=payload.settlement_date or datetime.now(timezone.utc).date(),
+            settlement_date=payload.settlement_date or datetime.now(UTC).date(),
             total_records=len(items),
             total_amount=total_amt,
         )

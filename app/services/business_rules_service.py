@@ -1,6 +1,6 @@
 """Unified Business Rules service implementing Person 3's BusinessRulesProtocol."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -10,8 +10,8 @@ from app.core.config import settings
 from app.models.business_rules import Biller, BillerService, FeeRule, Promotion, SystemLimit
 from app.schemas.business_rules import FeeQuoteDTO, FraudCheckRequestDTO, FraudCheckResultDTO
 from app.services.fee_service import (
-    FeeCalculatorService,
     FeeCalculationStrategy,
+    FeeCalculatorService,
     FixedFeeStrategy,
     PercentageFeeStrategy,
     PromotionalFeeStrategy,
@@ -86,7 +86,7 @@ class BusinessRulesService:
         agent_id: str | None = None,
     ) -> FeeQuoteDTO:
         """Validate service availability and required input, then calculate fee & commission."""
-        if bill_amount <= Decimal("0"):
+        if bill_amount <= Decimal(0):
             raise ValueError("Bill amount must be positive")
 
         service = self.resolve_service(service_id)
@@ -102,7 +102,7 @@ class BusinessRulesService:
             .order_by(FeeRule.version.desc())
             .first()
         )
-        now_utc = datetime.now(timezone.utc)
+        now_utc = datetime.now(UTC)
         strategy = self._build_strategy(service, rule, now_utc)
         calculator = FeeCalculatorService(strategy=strategy, commission_rate=settings.agent_commission_rate)
         return calculator.calculate(

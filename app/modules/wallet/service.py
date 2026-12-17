@@ -10,12 +10,12 @@ Key architectural rules enforced here:
    released at most once.
 """
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 import hashlib
 import threading
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -178,7 +178,7 @@ class WalletService:
         if not user:
             raise CustomerNotFoundError(f"Customer {customer_id} not found")
         user.status = AccountStatus.BLOCKED.value
-        user.blocked_until = datetime.now(timezone.utc) + timedelta(minutes=minutes)
+        user.blocked_until = datetime.now(UTC) + timedelta(minutes=minutes)
         user.block_reason = reason
         self._record_audit(
             actor_id="SYSTEM",
@@ -252,8 +252,8 @@ class WalletService:
             if user and user.status != AccountStatus.ACTIVE.value:
                 blocked_until = user.blocked_until
                 if blocked_until is not None and blocked_until.tzinfo is None:
-                    blocked_until = blocked_until.replace(tzinfo=timezone.utc)
-                if blocked_until is None or blocked_until > datetime.now(timezone.utc):
+                    blocked_until = blocked_until.replace(tzinfo=UTC)
+                if blocked_until is None or blocked_until > datetime.now(UTC):
                     raise AccountBlockedError(f"Customer account {user.customer_id} is {user.status}")
         return wallet
 
@@ -342,9 +342,8 @@ class WalletService:
                 raise InvalidAmountError()
             if source == "card" and card_token and (card_token == "tok_declined" or card_token.endswith("0002")):
                 raise CardDeclinedError("Simulated card was declined")
-            if source == "agent_cash":
-                if not agent_id or not self.db.get(Agent, agent_id):
-                    raise AgentNotFoundError(f"Agent {agent_id} not found for cash top-up")
+            if source == "agent_cash" and (not agent_id or not self.db.get(Agent, agent_id)):
+                raise AgentNotFoundError(f"Agent {agent_id} not found for cash top-up")
 
             wallet = self._get_wallet_for_update(wallet_id)
             entry_type = "TOP_UP_AGENT_CASH" if source == "agent_cash" else "TOP_UP"

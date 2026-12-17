@@ -1,6 +1,6 @@
 """API integration tests for Person 2 business rules routes and cross-module compatibility."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -12,8 +12,6 @@ from sqlalchemy.pool import StaticPool
 from app.db.session import get_db
 from app.main import create_app
 from app.models.business_rules import Base
-from app.schemas.business_rules import FraudCheckRequestDTO
-from app.services.fraud_service import FraudCheckPipeline
 from app.services.reconciliation_service import ReconciliationService
 
 
@@ -170,7 +168,7 @@ def test_promotion_validation_and_malformed_csv_rejection(p2_client: TestClient)
         json={"biller_code": "topupnet", "biller_name": "TopUpNet", "adapter_type": "rest_async"},
         headers=admin_hdr,
     ).json()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     bad_promo = p2_client.post(
         "/admin/promotions",
         json={

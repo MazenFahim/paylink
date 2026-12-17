@@ -90,11 +90,11 @@ def test_topupnet_callback_without_explicit_coordinator_behavior() -> None:
     sig = _sign(raw_body, settings.topupnet_callback_secret)
 
     if _module_exists("app.modules.payments.router") and _module_exists("app.db.session"):
-        from app.db.base import Base
         from sqlalchemy import create_engine
         from sqlalchemy.orm import sessionmaker
         from sqlalchemy.pool import StaticPool
 
+        from app.db.base import Base
         from app.db.session import get_db
 
         engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)

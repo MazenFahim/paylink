@@ -1,7 +1,8 @@
 """Unit tests for Person 1 Wallet Pydantic schemas."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
+
 import pytest
 from pydantic import ValidationError
 
@@ -42,7 +43,7 @@ def test_ledger_entry_response_from_attributes() -> None:
         entry_type = "TOP_UP"
         related_reference = "REF-1"
         description = "Initial top-up"
-        created_at = datetime.now(timezone.utc)
+        created_at = datetime.now(UTC)
 
     res = schemas.LedgerEntryResponse.model_validate(DummyORM())
     assert res.entry_id == "e-1"

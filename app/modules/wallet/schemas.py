@@ -8,7 +8,6 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.contracts.interfaces import AccountStatus, VerificationLevel
 
-
 # ---------------------------------------------------------------------------
 # Customer registration request & response schemas
 # ---------------------------------------------------------------------------

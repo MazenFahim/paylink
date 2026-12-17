@@ -13,10 +13,10 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import create_app
+from app.modules.payments import models as payment_models  # noqa: F401
 
 # Import models so Base.metadata knows about all tables
 from app.modules.wallet import models as wallet_models  # noqa: F401
-from app.modules.payments import models as payment_models  # noqa: F401
 
 
 def _module_exists(dotted_name: str) -> bool:

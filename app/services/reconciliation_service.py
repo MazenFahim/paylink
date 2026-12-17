@@ -2,6 +2,7 @@ import csv
 import io
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+
 from app.schemas.business_rules import DiscrepancyType
 
 
@@ -31,7 +32,9 @@ class ReconciliationOutcome:
 
 
 class ReconciliationService:
-    REQUIRED_CSV_COLUMNS = {"payment_reference", "biller_reference", "bill_amount", "status"}
+    REQUIRED_CSV_COLUMNS = frozenset(
+        {"payment_reference", "biller_reference", "bill_amount", "status"}
+    )
 
     def parse_settlement_csv(self, csv_text: str) -> list[SettlementLineItem]:
         """Parse and validate a nightly biller settlement CSV file."""
